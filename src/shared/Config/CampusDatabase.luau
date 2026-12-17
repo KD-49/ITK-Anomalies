@@ -1,11 +1,11 @@
 --!strict
 -- CampusDatabase.luau
--- Data referensi resmi kampus ITK untuk pemeriksaan kartu identitas (KTM / ID Staf)
--- dan tampilan Laptop Data Kampus di meja depan Pos Satpam.
+-- Data referensi resmi kampus ITK untuk Laptop Data Kampus (5 Tab)
+-- serta Nomor Telepon Kamar untuk fitur keypad Telepon Asrama (landline phone).
 
 local CampusDatabase = {}
 
--- Tab 1: Penghuni Asrama
+-- Tab 1: Penghuni Asrama (Dilengkapi Nomor Telepon Kamar untuk dipencet di keypad landline phone)
 CampusDatabase.PenghuniAsrama = {
 	{
 		nama = "Rizky Pratama",
@@ -13,8 +13,12 @@ CampusDatabase.PenghuniAsrama = {
 		prodi = "Informatika",
 		angkatan = "2024",
 		kamar = "Asrama Putra A-101",
+		kodeKamar = "A-101",
+		nomorTelepon = "101",
 		masaBerlaku = "Agu 2028",
 		keterangan = "Izin keluar beli makan malam pukul 21:45",
+		statusTeleponDefault = "DiLuar",
+		pesanTeleponDefault = "Tut... tut... Tidak ada yang mengangkat di kamar A-101 (Rizky tercatat sedang izin keluar beli makan).",
 		warnaBaju = Color3.fromRGB(45, 95, 165),
 	},
 	{
@@ -23,8 +27,12 @@ CampusDatabase.PenghuniAsrama = {
 		prodi = "Sistem Informasi",
 		angkatan = "2024",
 		kamar = "Asrama Putri B-201",
+		kodeKamar = "B-201",
+		nomorTelepon = "201",
 		masaBerlaku = "Agu 2028",
 		keterangan = "Sudah berada di dalam kamar sejak pukul 20:00 (Tidak keluar)",
+		statusTeleponDefault = "DiKamar",
+		pesanTeleponDefault = 'Nadia (Kamar B-201): "Halo Pak Satpam? Saya Nadia, saya dari tadi di dalam kamar B-201 kok sedang belajar, tidak pernah keluar malam ini."',
 		warnaBaju = Color3.fromRGB(165, 65, 105),
 	},
 	{
@@ -33,8 +41,12 @@ CampusDatabase.PenghuniAsrama = {
 		prodi = "Teknik Elektro",
 		angkatan = "2024",
 		kamar = "Asrama Putra A-104",
+		kodeKamar = "A-104",
+		nomorTelepon = "104",
 		masaBerlaku = "Agu 2028",
-		keterangan = "Istirahat di kamar A-104 (Sedang sakit)",
+		keterangan = "Istirahat di kamar A-104 (Sedang sakit, menunggu kiriman obat orang tua)",
+		statusTeleponDefault = "DiKamar",
+		pesanTeleponDefault = 'Bagas (Kamar A-104): "Halo Pak... saya Bagas di A-104, lagi demam di kamar. Tadi ayah saya (Pak Suryo) memang bilang mau datang mengantar obat."',
 		warnaBaju = Color3.fromRGB(60, 130, 90),
 	},
 	{
@@ -43,8 +55,12 @@ CampusDatabase.PenghuniAsrama = {
 		prodi = "Teknik Industri",
 		angkatan = "2024",
 		kamar = "Asrama Putri B-105",
+		kodeKamar = "B-105",
+		nomorTelepon = "105",
 		masaBerlaku = "Agu 2028",
 		keterangan = "Izin rapat kepanitiaan kampus sampai 23:30",
+		statusTeleponDefault = "DiLuarRapat",
+		pesanTeleponDefault = 'Teman Sekamar B-105: "Halo Pak Satpam, Aulia belum balik ke kamar B-105, katanya masih ada rapat panitia Dies Natalis di Auditorium A."',
 		warnaBaju = Color3.fromRGB(95, 70, 150),
 	},
 }
@@ -70,7 +86,7 @@ CampusDatabase.PeminjamanRuangan = {
 		angkatan = "2022",
 		masaBerlaku = "Agu 2026",
 		jam = "20:00 - 23:00",
-		keperluan = "Praktikum mikrokontroler dan ambil alat",
+		keperluan = "Praktikum mikrokontroler dan menunggu paket komponen",
 		warnaBaju = Color3.fromRGB(50, 110, 120),
 	},
 	{
@@ -98,6 +114,7 @@ CampusDatabase.JadwalKegiatan = {
 		prodi = "Informatika",
 		angkatan = "2022",
 		masaBerlaku = "Agu 2026",
+		tamuUndangan = "Rangga Saputra (Alumni / Pembicara Tamu)",
 		warnaBaju = Color3.fromRGB(30, 60, 115),
 	},
 	{
@@ -110,6 +127,7 @@ CampusDatabase.JadwalKegiatan = {
 		prodi = "Teknik Industri",
 		angkatan = "2023",
 		masaBerlaku = "Agu 2027",
+		tamuUndangan = "Tidak ada tamu luar",
 		warnaBaju = Color3.fromRGB(130, 50, 50),
 	},
 }
@@ -135,6 +153,28 @@ CampusDatabase.DosenDanStaf = {
 		jadwal = "22:00 - 04:00 (Shift lembur kebersihan)",
 		masaBerlaku = "Des 2028",
 		warnaBaju = Color3.fromRGB(50, 90, 70),
+	},
+}
+
+-- Tab 5: Paket dan Perbaikan
+CampusDatabase.PaketDanPerbaikan = {
+	{
+		kategori = "Paket Masuk Resmi",
+		petugas = "Budi Santoso (Kurir Ekspedisi)",
+		idPetugas = "NIK-6471042209980001",
+		penerima = "Ilham Saputra (Lab Elektronika Gedung E)",
+		detail = "Paket Modul Sensor & Arduino — Jadwal Antar: 21:30 - 23:30",
+		masaBerlaku = "Seumur Hidup (KTP)",
+		warnaBaju = Color3.fromRGB(185, 110, 45),
+	},
+	{
+		kategori = "Jadwal Perbaikan Teknisi",
+		petugas = "Agus Pratama (Teknisi AC Sarpras)",
+		idPetugas = "TEK-ITK-108",
+		penerima = "Ruang Server Gedung A Lt. 1",
+		detail = "Perbaikan AC Sentral Ruang Server — Surat Tugas: ST-09/ITK/2026 (22:00 - 00:30)",
+		masaBerlaku = "Des 2028",
+		warnaBaju = Color3.fromRGB(55, 85, 110),
 	},
 }
 

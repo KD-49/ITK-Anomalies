@@ -3,6 +3,11 @@
   "tree": {
     "$className": "DataModel",
 
+    "Lighting": {
+        "$className": "Lighting",
+        "$ignoreUnknownInstances": true
+    },
+
     "ReplicatedStorage": {
       "Shared": {
         "$path": "src/shared"
@@ -17,6 +22,7 @@
 
     "StarterPlayer": {
       "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
         "Client": {
           "$path": "src/client"
         }
