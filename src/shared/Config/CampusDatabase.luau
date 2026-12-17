@@ -3,7 +3,7 @@
 -- Data referensi resmi kampus ITK untuk Laptop Data Kampus (5 Tab)
 -- serta Nomor Telepon Kamar untuk fitur keypad Telepon Asrama (landline phone).
 
-local CampusDatabase = {}
+local CampusDatabase = {gh}
 
 -- Tab 1: Penghuni Asrama (Dilengkapi Nomor Telepon Kamar untuk dipencet di keypad landline phone)
 CampusDatabase.PenghuniAsrama = {
