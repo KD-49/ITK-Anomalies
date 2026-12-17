@@ -1,10 +1,11 @@
 --!strict
 -- GameConfig.luau
 -- Konfigurasi utama permainan ITK Anomalies:
--- 1. Progresi jumlah pengunjung bertahap: Shift 1 = 2 orang, Shift 2 = 4 orang, Shift 3+ = 6 orang
--- 2. Revisi item Warung Malam: Kopi (+35 Sanity, lebih mahal), Teh (+15 Sanity, lebih mahal), Mie (+20 Sanity),
---    Pentungan Warung (1x pakai usir anomali agresif), Pentungan Robux Pos Satpam (3x pakai),
---    Mesin Kopi Pos (khusus Robux), dan Dispenser Air Putih Pos (+5 Sanity gratis, Cooldown 60 detik).
+-- 1. Progresi jumlah pengunjung bertahap: Shift 1 = 2 orang, Shift 2 & 3 = 4 orang, Shift 4+ = 6 orang
+-- 2. Katalog Item Toko & Pos Satpam (Inventori maks 6 slot tanpa tumpuk):
+--    Air Putih (+5% Sanity, gratis dari Galon Dispenser Pos CD 60 dtk atau 20 Coins di Toko),
+--    Teh Hangat (+15% Sanity), Mie (+20% Sanity), Kopi Hitam (+35% Sanity),
+--    Pentungan (1x pakai usir anomali agresif), serta fasilitas Robux Pos Satpam.
 
 local GameConfig = {}
 
@@ -17,12 +18,12 @@ GameConfig.SHIFT = {
 
 -- Jumlah pengunjung bertahap sesuai shift:
 -- Shift 1 (Perkenalan) = 2 pengunjung
--- Shift 2 = 4 pengunjung
--- Shift 3, 4, 5, dan seterusnya = 6 pengunjung
+-- Shift 2 & Shift 3 = 4 pengunjung
+-- Shift 4, 5, dan seterusnya = 6 pengunjung
 function GameConfig.GetVisitorsForShift(shiftNumber: number): number
 	if shiftNumber <= 1 then
 		return 2
-	elseif shiftNumber == 2 then
+	elseif shiftNumber <= 3 then
 		return 4
 	else
 		return 6
@@ -86,6 +87,8 @@ GameConfig.CHASE = {
 	CAUGHT_TO_GAMEOVER_DELAY = 1.9, -- durasi jumpscare sebelum layar Game Over
 }
 
+GameConfig.INVENTORY_MAX_SLOTS = 6
+
 export type ItemDefinition = {
 	id: string,
 	slot: number,
@@ -99,18 +102,18 @@ export type ItemDefinition = {
 	description: string,
 }
 
--- Katalog Item Warung Malam (Urutan berdasarkan pemulihan Sanity: Teh +15, Mie +20, Kopi +35, dan Pentungan 1x pakai)
-local kopiDef: ItemDefinition = {
-	id = "Kopi",
+-- Katalog Item Toko & Dispenser Pos Satpam (Sesuai desain Toko: Air Putih, Teh Hangat, Kopi Hitam, Mie, Pentungan)
+local airPutihDef: ItemDefinition = {
+	id = "AirPutih",
 	slot = 1,
-	name = "Kopi Hitam",
-	icon = "☕",
-	price = 75, -- Dimahalkan karena memulihkan +35 Sanity
-	sanityRestore = 35,
-	cooldown = 60,
-	maxCarry = 3,
+	name = "Air Putih",
+	icon = "💧",
+	price = 20,
+	sanityRestore = 5,
+	cooldown = 15,
+	maxCarry = 6,
 	shopMaxStock = 2,
-	description = "Memulihkan +35% Sanity (Cooldown 60 dtk).",
+	description = "Memulihkan +5% Sanity (Bisa diambil gratis di Galon Dispenser Pos).",
 }
 
 local tehDef: ItemDefinition = {
@@ -118,41 +121,55 @@ local tehDef: ItemDefinition = {
 	slot = 2,
 	name = "Teh Hangat",
 	icon = "🍵",
-	price = 35, -- Dimahalkan karena memulihkan +15 Sanity
+	price = 45,
 	sanityRestore = 15,
 	cooldown = 45,
-	maxCarry = 2,
+	maxCarry = 6,
 	shopMaxStock = 2,
 	description = "Memulihkan +15% Sanity (Cooldown 45 dtk).",
 }
 
+local kopiDef: ItemDefinition = {
+	id = "Kopi",
+	slot = 3,
+	name = "Kopi Hitam",
+	icon = "☕",
+	price = 95,
+	sanityRestore = 35,
+	cooldown = 60,
+	maxCarry = 6,
+	shopMaxStock = 2,
+	description = "Memulihkan +35% Sanity (Cooldown 60 dtk).",
+}
+
 local mieDef: ItemDefinition = {
 	id = "Mie",
-	slot = 3,
-	name = "Mie Cup",
+	slot = 4,
+	name = "Mie",
 	icon = "🍜",
-	price = 45,
+	price = 65,
 	sanityRestore = 20,
 	cooldown = 90,
-	maxCarry = 2,
-	shopMaxStock = 1,
+	maxCarry = 6,
+	shopMaxStock = 2,
 	description = "Memulihkan +20% Sanity (Cooldown 90 dtk).",
 }
 
 local pentunganDef: ItemDefinition = {
 	id = "Pentungan",
-	slot = 4,
+	slot = 5,
 	name = "Pentungan",
 	icon = "🏏",
-	price = 65,
+	price = 300,
 	sanityRestore = 0,
 	cooldown = 25,
-	maxCarry = 3,
-	shopMaxStock = 1,
-	description = "Mengusir 1 kali serangan Anomali Agresif (Di Pos Satpam bisa beli 3x pakai dengan Robux).",
+	maxCarry = 6,
+	shopMaxStock = 2,
+	description = "Menyerang / mengusir 1 kali serangan Anomali Agresif.",
 }
 
 GameConfig.ITEMS = {
+	AirPutih = airPutihDef,
 	Kopi = kopiDef,
 	Teh = tehDef,
 	Mie = mieDef,
@@ -160,13 +177,15 @@ GameConfig.ITEMS = {
 }
 
 local ITEM_BY_ID: { [string]: ItemDefinition } = {
+	AirPutih = airPutihDef,
 	Kopi = kopiDef,
 	Teh = tehDef,
 	Mie = mieDef,
 	Pentungan = pentunganDef,
 }
 
-GameConfig.ITEM_SLOT_ORDER = { "Kopi", "Teh", "Mie", "Pentungan" }
+GameConfig.SHOP_ITEM_ORDER = { "AirPutih", "Teh", "Kopi", "Mie", "Pentungan" }
+GameConfig.ITEM_SLOT_ORDER = GameConfig.SHOP_ITEM_ORDER
 
 function GameConfig.GetItemDef(itemId: string): ItemDefinition?
 	return ITEM_BY_ID[itemId]

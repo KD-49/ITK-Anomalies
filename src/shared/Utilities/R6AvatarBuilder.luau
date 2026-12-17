@@ -4,7 +4,88 @@
 -- lengkap dengan pakaian, rambut/topi, sepatu, tas, lanyard KTM, kacamata, dasi, atau kotak paket
 -- yang menyesuaikan tipe pengunjung (visitorType) dan anomali.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local R6AvatarBuilder = {}
+
+local function normalizeModelKey(raw: string): string
+	return string.lower((string.gsub(raw, "[^%w]", "")))
+end
+
+local function findCustomNpcTemplate(folder: Instance, candidateName: string?): Model?
+	if not candidateName or candidateName == "" then
+		return nil
+	end
+
+	local exact = folder:FindFirstChild(candidateName)
+	if exact and exact:IsA("Model") then
+		return exact
+	end
+
+	local targetKey = normalizeModelKey(candidateName)
+	if targetKey == "" then
+		return nil
+	end
+
+	for _, child in ipairs(folder:GetChildren()) do
+		if child:IsA("Model") and normalizeModelKey(child.Name) == targetKey then
+			return child
+		end
+	end
+
+	return nil
+end
+
+local function tryCloneCustomNpcModel(visitorType: string?, anomalyType: string?): Model?
+	local npcModelsFolder = ReplicatedStorage:FindFirstChild("NPCModels")
+	if not npcModelsFolder then
+		return nil
+	end
+
+	local template = findCustomNpcTemplate(npcModelsFolder, anomalyType)
+		or findCustomNpcTemplate(npcModelsFolder, visitorType)
+	if not template then
+		return nil
+	end
+
+	-- Pastikan model template adalah rig R6 valid yang memiliki HumanoidRootPart
+	local templateHrp = template:FindFirstChild("HumanoidRootPart")
+	local templateTorso = template:FindFirstChild("Torso")
+	local templateHum = template:FindFirstChildOfClass("Humanoid")
+	if not (templateHrp and templateHrp:IsA("BasePart")) then
+		return nil
+	end
+	if not (templateTorso and templateTorso:IsA("BasePart")) and not templateHum then
+		return nil
+	end
+
+	local cloned = template:Clone()
+	cloned.Name = "VisitorR6"
+
+	local clonedHrp = cloned:FindFirstChild("HumanoidRootPart")
+	if not (clonedHrp and clonedHrp:IsA("BasePart")) then
+		cloned:Destroy()
+		return nil
+	end
+
+	for _, desc in ipairs(cloned:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.Anchored = false
+		end
+	end
+
+	cloned.PrimaryPart = clonedHrp
+
+	if not cloned:FindFirstChildOfClass("Humanoid") then
+		local hum = Instance.new("Humanoid")
+		hum.Name = "Humanoid"
+		hum.PlatformStand = true
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Viewer
+		hum.Parent = cloned
+	end
+
+	return cloned
+end
 
 local function attachAccessoryPart(
 	model: Model,
@@ -145,6 +226,11 @@ local function addLanyardAndBadge(model: Model, torso: BasePart, strapColor: Col
 end
 
 function R6AvatarBuilder.Build(shirtColor: Color3, visitorType: string?, anomalyType: string?): Model
+	local customNpc = tryCloneCustomNpcModel(visitorType, anomalyType)
+	if customNpc then
+		return customNpc
+	end
+
 	local npc = Instance.new("Model")
 	npc.Name = "VisitorR6"
 

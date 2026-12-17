@@ -27,6 +27,12 @@
           "$path": "src/client"
         }
       }
+    },
+
+    "StarterGui": {
+      "$className": "StarterGui",
+      "$ignoreUnknownInstances": true,
+      "$path": "src/startergui"
     }
   }
 }

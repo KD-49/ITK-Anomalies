@@ -21,6 +21,7 @@ export type CardData = {
 	angkatanAtauRuang: string,
 	masaBerlaku: string,
 	cardCount: number?,
+	hasWatermark: boolean?,
 	mutatedNomorId: string?,
 	mutatedProdi: string?,
 }
@@ -40,6 +41,7 @@ export type ClientCardData = {
 	angkatanAtauRuang: string,
 	masaBerlaku: string,
 	cardCount: number?,
+	hasWatermark: boolean?,
 }
 
 export type ClientVisitorProfile = {
@@ -64,8 +66,64 @@ export type ClientVisitorProfile = {
 	cctvHintText: string?,
 }
 
+export type ShiftAsramaRecord = {
+	nama: string,
+	nim: string,
+	prodi: string,
+	kamar: string,
+	kodeKamar: string,
+	nomorTelepon: string,
+	masaBerlaku: string,
+	keterangan: string,
+	statusTeleponDefault: string,
+	pesanTeleponDefault: string,
+}
+
+export type ShiftPinjamRuangRecord = {
+	peminjam: string,
+	nim: string,
+	prodi: string,
+	ruang: string,
+	jam: string,
+	keperluan: string,
+}
+
+export type ShiftKegiatanRecord = {
+	organisasi: string,
+	penanggungJawab: string,
+	nim: string,
+	ruang: string,
+	jam: string,
+	tamuUndangan: string,
+}
+
+export type ShiftDosenStafRecord = {
+	nama: string,
+	idStaf: string,
+	unit: string,
+	ruang: string,
+	jadwal: string,
+}
+
+export type ShiftPaketTeknisiRecord = {
+	kategori: string,
+	petugas: string,
+	idPetugas: string,
+	penerima: string,
+	detail: string,
+}
+
+export type ShiftCampusData = {
+	PenghuniAsrama: { ShiftAsramaRecord },
+	PeminjamanRuangan: { ShiftPinjamRuangRecord },
+	JadwalKegiatan: { ShiftKegiatanRecord },
+	DosenDanStaf: { ShiftDosenStafRecord },
+	PaketDanPerbaikan: { ShiftPaketTeknisiRecord },
+}
+
 export type VisitorProfile = {
 	uid: string,
+	templateKey: string?,
 	visitorType: string,
 	displayName: string,
 	shirtColor: Color3,
@@ -95,7 +153,7 @@ export type VisitorProfile = {
 	-- Rahasia Server
 	isAnomaly: boolean,
 	anomalyType: string?,
-	consequenceIfAccepted: "None" | "WeirdEvent" | "KurirDrain" | "JumpscareKill",
+	consequenceIfAccepted: "None" | "WeirdEvent" | "KurirDrain" | "BlackoutTrigger" | "JumpscareKill",
 	causesCctvGlitch: boolean?,
 	cctvHintText: string?,
 	explanation: string,
@@ -123,12 +181,13 @@ local function buildQuirkSubs(
 end
 
 function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
-	local pick = ((index - 1) % 9) + 1
+	local pick = ((index - 1) % 13) + 1
 
 	if pick == 1 then
 		local r = CampusDatabase.PeminjamanRuangan[1]
 		return {
 			uid = nextUid(),
+			templateKey = "N_DIMAS",
 			visitorType = "Mahasiswa",
 			displayName = r.peminjam,
 			shirtColor = r.warnaBaju,
@@ -149,8 +208,8 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				"Oh, itu notifikasi getar HP saya di saku, Pak."
 			),
 			card = {
-				cardType = "KTM (Kartu Tanda Mahasiswa)",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = r.peminjam,
 				nomorId = r.nim,
 				labelNomorId = "NIM",
@@ -158,6 +217,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Angkatan " .. r.angkatan,
 				masaBerlaku = r.masaBerlaku,
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			isAnomaly = false,
 			consequenceIfAccepted = "None",
@@ -167,6 +227,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 		local r = CampusDatabase.PenghuniAsrama[1]
 		return {
 			uid = nextUid(),
+			templateKey = "N_RIZKY",
 			visitorType = "Penghuni Asrama",
 			displayName = r.nama,
 			shirtColor = r.warnaBaju,
@@ -187,8 +248,8 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				"Hehe perut saya lapar banget Pak belum makan dari sore."
 			),
 			card = {
-				cardType = "KTM (Kartu Tanda Mahasiswa)",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = r.nama,
 				nomorId = r.nim,
 				labelNomorId = "NIM",
@@ -196,6 +257,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = r.kamar,
 				masaBerlaku = r.masaBerlaku,
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			relatedDormCode = "A-101",
 			isAnomaly = false,
@@ -206,6 +268,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 		local r = CampusDatabase.JadwalKegiatan[1]
 		return {
 			uid = nextUid(),
+			templateKey = "N_KEVIN",
 			visitorType = "Mahasiswa Organisasi",
 			displayName = r.penanggungJawab,
 			shirtColor = r.warnaBaju,
@@ -226,8 +289,8 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				"Kebanyakan bicara waktu mimpin forum sore tadi, Pak."
 			),
 			card = {
-				cardType = "KTM (Kartu Tanda Mahasiswa)",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = r.penanggungJawab,
 				nomorId = r.nim,
 				labelNomorId = "NIM",
@@ -235,6 +298,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Angkatan " .. r.angkatan,
 				masaBerlaku = r.masaBerlaku,
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			isAnomaly = false,
 			consequenceIfAccepted = "None",
@@ -244,6 +308,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 		local r = CampusDatabase.DosenDanStaf[1]
 		return {
 			uid = nextUid(),
+			templateKey = "N_HENDRA",
 			visitorType = "Dosen",
 			displayName = r.nama,
 			shirtColor = r.warnaBaju,
@@ -264,8 +329,8 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				"Sudah malam Pak Satpam, tidak enak kalau bicara keras-keras."
 			),
 			card = {
-				cardType = "ID Dosen / Staf",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Pengenal Pegawai",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = r.nama,
 				nomorId = r.idStaf,
 				labelNomorId = "NIP",
@@ -273,6 +338,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = r.ruang,
 				masaBerlaku = r.masaBerlaku,
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			isAnomaly = false,
 			consequenceIfAccepted = "None",
@@ -282,6 +348,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 		local r = CampusDatabase.DosenDanStaf[2]
 		return {
 			uid = nextUid(),
+			templateKey = "N_SLAMET",
 			visitorType = "Staf Kampus",
 			displayName = r.nama,
 			shirtColor = r.warnaBaju,
@@ -302,8 +369,8 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				"Oh, itu gantungan kunci gudang alat kebersihan."
 			),
 			card = {
-				cardType = "ID Dosen / Staf",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Pengenal Pegawai",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = r.nama,
 				nomorId = r.idStaf,
 				labelNomorId = "ID Staf",
@@ -311,6 +378,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = r.ruang,
 				masaBerlaku = r.masaBerlaku,
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			isAnomaly = false,
 			consequenceIfAccepted = "None",
@@ -320,6 +388,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 		local anak = CampusDatabase.PenghuniAsrama[3]
 		return {
 			uid = nextUid(),
+			templateKey = "N_SURYO",
 			visitorType = "Orang Tua / Wali",
 			displayName = "Pak Suryo Setiawan",
 			shirtColor = Color3.fromRGB(110, 85, 65),
@@ -340,8 +409,8 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				"Ini bungkusan obat dari apotek dan bubur hangat buat Bagas."
 			),
 			card = {
-				cardType = "KTP (Kartu Tanda Penduduk)",
-				institusi = "PROVINSI KALIMANTAN TIMUR",
+				cardType = "Kartu Tanda Penduduk",
+				institusi = "Republik Indonesia",
 				nama = "Suryo Setiawan",
 				nomorId = "6471051405750003",
 				labelNomorId = "NIK",
@@ -349,6 +418,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Tujuan: " .. anak.kamar,
 				masaBerlaku = "Seumur Hidup",
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			relatedDormCode = "A-104",
 			isAnomaly = false,
@@ -359,6 +429,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 		local p = CampusDatabase.PaketDanPerbaikan[1]
 		return {
 			uid = nextUid(),
+			templateKey = "N_BUDI",
 			visitorType = "Kurir",
 			displayName = "Budi Santoso",
 			shirtColor = p.warnaBaju,
@@ -379,8 +450,8 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				"Oh, itu aplikasi kurir di HP saya bunyi."
 			),
 			card = {
-				cardType = "KTP / ID Kurir Ekspedisi",
-				institusi = "PROVINSI KALIMANTAN TIMUR",
+				cardType = "Kartu Tanda Penduduk",
+				institusi = "Republik Indonesia",
 				nama = "Budi Santoso",
 				nomorId = p.idPetugas,
 				labelNomorId = "NIK",
@@ -388,6 +459,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Tujuan: Lab Elektronika Gd. E",
 				masaBerlaku = p.masaBerlaku,
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			isAnomaly = false,
 			consequenceIfAccepted = "None",
@@ -397,6 +469,7 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 		local t = CampusDatabase.PaketDanPerbaikan[2]
 		return {
 			uid = nextUid(),
+			templateKey = "N_AGUS",
 			visitorType = "Teknisi",
 			displayName = "Agus Pratama",
 			shirtColor = t.warnaBaju,
@@ -417,8 +490,8 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				"Oh, multimeter digital saya lupa dimatikan tombolnya."
 			),
 			card = {
-				cardType = "ID Staf / Teknisi Kampus",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Pengenal Pegawai",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = "Agus Pratama",
 				nomorId = t.idPetugas,
 				labelNomorId = "ID Teknisi",
@@ -426,15 +499,17 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = t.penerima,
 				masaBerlaku = t.masaBerlaku,
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			isAnomaly = false,
 			consequenceIfAccepted = "None",
 			explanation = "Pengunjung Normal (Teknisi): ID Teknisi TEK-ITK-108 dan surat tugas perbaikan AC Ruang Server cocok dengan Tab 5.",
 		}
-	else
+	elseif pick == 9 then
 		local k = CampusDatabase.JadwalKegiatan[1]
 		return {
 			uid = nextUid(),
+			templateKey = "N_RANGGA",
 			visitorType = "Tamu Kampus",
 			displayName = "Rangga Saputra",
 			shirtColor = Color3.fromRGB(70, 95, 115),
@@ -455,30 +530,193 @@ function VisitorGenerator.CreateNormalVisitor(index: number): VisitorProfile
 				"Kevin Sanjaya barusan chat menanyakan apakah saya sudah sampai di gerbang."
 			),
 			card = {
-				cardType = "KTP (Tamu Kampus / Alumni)",
-				institusi = "PROVINSI KALIMANTAN TIMUR",
+				cardType = "Kartu Tanda Penduduk",
+				institusi = "Republik Indonesia",
 				nama = "Rangga Saputra",
 				nomorId = "6471021908010005",
 				labelNomorId = "NIK",
 				prodiAtauUnit = "Tamu Undangan HMIF ITK",
-				angkatanAtauRuang = "Tujuan: " .. k.ruang .. " (PJ: " .. k.penanggungJawab .. ")",
+				angkatanAtauRuang = "Tujuan: " .. k.ruang,
 				masaBerlaku = "Seumur Hidup",
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			isAnomaly = false,
 			consequenceIfAccepted = "None",
 			explanation = "Pengunjung Normal (Tamu Kampus): Diizinkan memakai KTP dan terdaftar sebagai tamu undangan rapat HMIF di Tab 3.",
 		}
+	elseif pick == 10 then
+		local r = CampusDatabase.PeminjamanRuangan[3]
+		return {
+			uid = nextUid(),
+			templateKey = "N_SITI",
+			visitorType = "Mahasiswa",
+			displayName = r.peminjam,
+			shirtColor = r.warnaBaju,
+			greeting = "Malam Pak, saya mau lanjut mengerjakan maket studio sebentar di " .. r.ruang .. ".",
+			cardQuestion = "Boleh saya periksa KTM-nya dulu?",
+			cardResponse = "Ini KTM saya, Pak Satpam.",
+			reasonQuestion = "Ada jadwal peminjaman studio sampai jam berapa malam ini?",
+			reasonResponse = "Saya sudah terdaftar pinjam " .. r.ruang .. " jam " .. r.jam .. " untuk menyelesaikan maket tata kota.",
+			findingNote = "Mengaku " .. r.peminjam .. " (" .. r.ruang .. ")",
+			quirkQuestion = "Kenapa membawa tabung gambar besar sekali?",
+			quirkResponse = "Isinya kertas kalkir dan papan maket studio PWK, Pak.",
+			quirkSubOptions = buildQuirkSubs(
+				"Jari tangan kamu ada bekas lem semua?",
+				"Hehe iya Pak, seharian merakit maket bangunan pakai lem kayu.",
+				"Kenapa jalannya hati-hati sekali?",
+				"Takut gulungan kertas gambar di tabung ini tertekuk, Pak.",
+				"Suara gemerisik apa dari tas kamu?",
+				"Itu penggaris besi dan cutter maket saya, Pak."
+			),
+			card = {
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
+				nama = r.peminjam,
+				nomorId = r.nim,
+				labelNomorId = "NIM",
+				prodiAtauUnit = r.prodi,
+				angkatanAtauRuang = "Angkatan " .. r.angkatan,
+				masaBerlaku = r.masaBerlaku,
+				cardCount = 1,
+				hasWatermark = true,
+			},
+			isAnomaly = false,
+			consequenceIfAccepted = "None",
+			explanation = "Pengunjung Normal (Mahasiswa): KTM dan jadwal peminjaman Studio Gambar Siti Nurhaliza sesuai data komputer.",
+		}
+	elseif pick == 11 then
+		local r = CampusDatabase.PenghuniAsrama[4]
+		return {
+			uid = nextUid(),
+			templateKey = "N_AULIA",
+			visitorType = "Penghuni Asrama",
+			displayName = r.nama,
+			shirtColor = r.warnaBaju,
+			greeting = "Permisi Pak, saya baru selesai rapat kepanitiaan, mau kembali ke " .. r.kamar .. ".",
+			cardQuestion = "Tolong tunjukkan KTM-nya dulu ya.",
+			cardResponse = "Silakan Pak, ini KTM saya.",
+			reasonQuestion = "Tadi izin kegiatan sampai jam berapa dan di kamar berapa?",
+			reasonResponse = "Saya penghuni " .. r.kamar .. " (No. Telp 105), tadi sudah izin rapat kepanitiaan sampai pukul 23:30.",
+			findingNote = "Penghuni " .. r.kamar .. " (No. Telp 105)",
+			quirkQuestion = "Kelihatannya kamu mengantuk sekali?",
+			quirkResponse = "Iya Pak, bahasan rapat kepanitiaannya panjang banget dari habis Isya.",
+			quirkSubOptions = buildQuirkSubs(
+				"Mata kamu kelihatan sayu mengantuk?",
+				"Iya Pak, rapat kepanitiaannya baru saja bubar.",
+				"Kenapa memeluk map dokumen terus?",
+				"Ini catatan notulensi divisi acara supaya tidak tercecer, Pak.",
+				"Suara menguap barusan?",
+				"Maaf Pak, sudah tidak sabar istirahat di kamar B-105."
+			),
+			card = {
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
+				nama = r.nama,
+				nomorId = r.nim,
+				labelNomorId = "NIM",
+				prodiAtauUnit = r.prodi,
+				angkatanAtauRuang = r.kamar,
+				masaBerlaku = r.masaBerlaku,
+				cardCount = 1,
+				hasWatermark = true,
+			},
+			relatedDormCode = "B-105",
+			isAnomaly = false,
+			consequenceIfAccepted = "None",
+			explanation = "Pengunjung Normal (Penghuni Asrama): KTM cocok dengan Aulia Rahma (B-105, Telp 105) yang tercatat izin rapat.",
+		}
+	elseif pick == 12 then
+		local r = CampusDatabase.JadwalKegiatan[2]
+		return {
+			uid = nextUid(),
+			templateKey = "N_REZA",
+			visitorType = "Mahasiswa Organisasi",
+			displayName = r.penanggungJawab,
+			shirtColor = r.warnaBaju,
+			greeting = "Malam Pak, saya PJ " .. r.organisasi .. ", mau cek persiapan panggung di " .. r.ruang .. ".",
+			cardQuestion = "Boleh saya cek KTM penanggung jawabnya?",
+			cardResponse = "Siap Pak, ini KTM saya.",
+			reasonQuestion = "Kegiatan apa dan sampai jam berapa di Auditorium?",
+			reasonResponse = "Persiapan logistik " .. r.organisasi .. " di " .. r.ruang .. " jam " .. r.jam .. ", Pak.",
+			findingNote = "PJ " .. r.organisasi .. " (" .. r.ruang .. ")",
+			quirkQuestion = "Kenapa membawa gulungan lakban hitam banyak sekali?",
+			quirkResponse = "Buat merapikan jalur kabel sound system di panggung Auditorium, Pak.",
+			quirkSubOptions = buildQuirkSubs(
+				"Kaos kepanitiaan kamu agak berdebu?",
+				"Habis angkat properti dekorasi panggung dari gudang himpunan, Pak.",
+				"Kenapa mengecek jam tangan terus?",
+				"Teman-teman divisi perlengkapan sudah menunggu di pintu Auditorium.",
+				"Suara walkie-talkie dari saku kamu?",
+				"Iya Pak, HT koordinasi panitia Dies Natalis."
+			),
+			card = {
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
+				nama = r.penanggungJawab,
+				nomorId = r.nim,
+				labelNomorId = "NIM",
+				prodiAtauUnit = r.prodi,
+				angkatanAtauRuang = "Angkatan " .. r.angkatan,
+				masaBerlaku = r.masaBerlaku,
+				cardCount = 1,
+				hasWatermark = true,
+			},
+			isAnomaly = false,
+			consequenceIfAccepted = "None",
+			explanation = "Pengunjung Normal (Mahasiswa Organisasi): Reza Mahendra terdaftar resmi sebagai PJ Panitia Dies Natalis ITK.",
+		}
+	else
+		local r = CampusDatabase.PeminjamanRuangan[2]
+		return {
+			uid = nextUid(),
+			templateKey = "N_ILHAM",
+			visitorType = "Mahasiswa",
+			displayName = r.peminjam,
+			shirtColor = r.warnaBaju,
+			greeting = "Malam Pak, saya mau lanjut praktikum mikrokontroler di " .. r.ruang .. ".",
+			cardQuestion = "Silakan tunjukkan KTM-nya terlebih dahulu.",
+			cardResponse = "Ini KTM saya, Pak.",
+			reasonQuestion = "Ada jadwal peminjaman lab sampai jam berapa?",
+			reasonResponse = "Saya terdaftar di " .. r.ruang .. " pukul " .. r.jam .. " untuk uji rangkaian sensor.",
+			findingNote = "Mengaku " .. r.peminjam .. " (" .. r.ruang .. ")",
+			quirkQuestion = "Kotak kecil apa yang kamu pegang itu?",
+			quirkResponse = "Kotak komponen resistor dan papan breadboard praktikum saya, Pak.",
+			quirkSubOptions = buildQuirkSubs(
+				"Kacamata kamu agak berembun?",
+				"Habis kena angin malam naik motor dari kos, Pak.",
+				"Kenapa memegang kotak plastik itu erat-erat?",
+				"Supaya pin IC mikrokontroler di dalamnya tidak bengkok, Pak.",
+				"Bunyi klik-klik apa itu?",
+				"Saya cuma menekan tutup kotak komponen plastik ini, Pak."
+			),
+			card = {
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
+				nama = r.peminjam,
+				nomorId = r.nim,
+				labelNomorId = "NIM",
+				prodiAtauUnit = r.prodi,
+				angkatanAtauRuang = "Angkatan " .. r.angkatan,
+				masaBerlaku = r.masaBerlaku,
+				cardCount = 1,
+				hasWatermark = true,
+			},
+			isAnomaly = false,
+			consequenceIfAccepted = "None",
+			explanation = "Pengunjung Normal (Mahasiswa): KTM dan peminjaman Lab Elektronika Ilham Saputra cocok dengan data komputer.",
+		}
 	end
 end
 
 function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
-	local pick = ((index - 1) % 8) + 1
+	local pick = ((index - 1) % 9) + 1
 
 	if pick == 1 then
 		local r = CampusDatabase.PeminjamanRuangan[1]
 		return {
 			uid = nextUid(),
+			templateKey = "A_MAHASIGMA",
 			visitorType = "Mahasiswa",
 			displayName = r.peminjam,
 			shirtColor = Color3.fromRGB(45, 75, 130),
@@ -499,8 +737,8 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				"Suara apa? Saya tidak dengar apa-apa."
 			),
 			card = {
-				cardType = "KTM (Kartu Tanda Mahasiswa)",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = "Dimas Anggara",
 				nomorId = "11231099",
 				labelNomorId = "NIM",
@@ -508,18 +746,20 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Angkatan 2023",
 				masaBerlaku = "Agu 2027",
 				cardCount = 1,
+				hasWatermark = false,
 				mutatedNomorId = "11990000",
 				mutatedProdi = "Teknik Gaib",
 			},
 			isAnomaly = true,
 			anomalyType = "Mahasigma",
 			consequenceIfAccepted = "WeirdEvent",
-			explanation = "Anomali Mahasigma: NIM (11231099) & Prodi (Teknik Mesin) tidak cocok dengan komputer (11231019 - Informatika) dan berubah saat kartu dibuka ulang.",
+			explanation = "Anomali Mahasigma: NIM (11231099) & Prodi (Teknik Mesin) tidak cocok dengan komputer (11231019 - Informatika), tidak memiliki logo transparan di kartu, dan berubah saat dibuka ulang.",
 		}
 	elseif pick == 2 then
 		local r = CampusDatabase.PenghuniAsrama[2]
 		return {
 			uid = nextUid(),
+			templateKey = "A_MIMIC",
 			visitorType = "Penghuni Asrama",
 			displayName = r.nama,
 			shirtColor = r.warnaBaju,
@@ -540,8 +780,8 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				"Saya sedang melatih pita suara manusia supaya terdengar ramah."
 			),
 			card = {
-				cardType = "KTM (Kartu Tanda Mahasiswa)",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = r.nama,
 				nomorId = r.nim,
 				labelNomorId = "NIM",
@@ -549,6 +789,7 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = r.kamar,
 				masaBerlaku = r.masaBerlaku,
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			relatedDormCode = "B-201",
 			isAnomaly = true,
@@ -559,6 +800,7 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 	elseif pick == 3 then
 		return {
 			uid = nextUid(),
+			templateKey = "A_KATING",
 			visitorType = "Mahasiswa Organisasi",
 			displayName = "Bambang Prakoso",
 			shirtColor = Color3.fromRGB(90, 95, 50),
@@ -579,8 +821,8 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				"Bukan saya Pak! Itu suara engsel gerbang Bapak yang berkarat!"
 			),
 			card = {
-				cardType = "KTM (Kartu Tanda Mahasiswa)",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = "Bambang Prakoso",
 				nomorId = "11179999",
 				labelNomorId = "NIM",
@@ -588,6 +830,7 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Angkatan 2017",
 				masaBerlaku = "Agu 2021",
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			isAnomaly = true,
 			anomalyType = "Kating Kentut",
@@ -598,6 +841,7 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 		local r = CampusDatabase.PeminjamanRuangan[2]
 		return {
 			uid = nextUid(),
+			templateKey = "A_VOID",
 			visitorType = "Mahasiswa",
 			displayName = r.peminjam,
 			shirtColor = Color3.fromRGB(25, 28, 35),
@@ -618,8 +862,8 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				"Kami berbicara bersamaan supaya Bapak jelas mendengar."
 			),
 			card = {
-				cardType = "KTM (Diserahkan 3 Kartu Sekaligus)",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = r.peminjam,
 				nomorId = r.nim,
 				labelNomorId = "NIM",
@@ -627,6 +871,7 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Angkatan " .. r.angkatan,
 				masaBerlaku = r.masaBerlaku,
 				cardCount = 3,
+				hasWatermark = true,
 			},
 			isAnomaly = true,
 			anomalyType = "The Void",
@@ -637,6 +882,7 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 	elseif pick == 5 then
 		return {
 			uid = nextUid(),
+			templateKey = "A_SALAHKAMPUS",
 			visitorType = "Mahasiswa Organisasi",
 			displayName = "Aldo Wijaya",
 			shirtColor = Color3.fromRGB(135, 50, 50),
@@ -657,8 +903,8 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				"Saya lagi baca peta menuju Gedung Z lantai bawah tanah."
 			),
 			card = {
-				cardType = "KTM (Kartu Tanda Mahasiswa)",
-				institusi = "INSTITUT TEKNOLOGI KEGELAPAN",
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kegelapan",
 				nama = "Aldo Wijaya",
 				nomorId = "99241088",
 				labelNomorId = "NIM",
@@ -666,15 +912,17 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Angkatan 2024",
 				masaBerlaku = "Agu 2028",
 				cardCount = 1,
+				hasWatermark = false,
 			},
 			isAnomaly = true,
 			anomalyType = "Salah Kampus",
 			consequenceIfAccepted = "WeirdEvent",
-			explanation = "Anomali Salah Kampus: Institusi pada kartu tertulis 'Institut Teknologi Kegelapan' dan tujuan Gedung Z tidak ada di ITK.",
+			explanation = "Anomali Salah Kampus: Institusi pada kartu tertulis 'Institut Teknologi Kegelapan', tidak ada logo transparan resmi, dan tujuan Gedung Z tidak ada di ITK.",
 		}
 	elseif pick == 6 then
 		return {
 			uid = nextUid(),
+			templateKey = "A_DOSENGAIB",
 			visitorType = "Dosen",
 			displayName = "Prof. Suryo",
 			shirtColor = Color3.fromRGB(55, 60, 65),
@@ -695,8 +943,8 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				"Itu gangguan frekuensi dari monitor CCTV Bapak di ruang belakang."
 			),
 			card = {
-				cardType = "ID Dosen / Staf",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Pengenal Pegawai",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = "Prof. Suryo",
 				nomorId = "NIP-00000000",
 				labelNomorId = "NIP",
@@ -704,6 +952,7 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Ruang Hutan Belakang",
 				masaBerlaku = "Des 1999",
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			isAnomaly = true,
 			anomalyType = "Dosen Gaib",
@@ -715,6 +964,7 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 	elseif pick == 7 then
 		return {
 			uid = nextUid(),
+			templateKey = "A_KURIRGAIB",
 			visitorType = "Kurir",
 			displayName = "Kurir Malam",
 			shirtColor = Color3.fromRGB(60, 45, 55),
@@ -735,8 +985,8 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				"Bukan apa-apa Pak, terima saja paketnya sekarang."
 			),
 			card = {
-				cardType = "KTP / ID Kurir Ekspedisi",
-				institusi = "EKSPEDISI TENGAH MALAM",
+				cardType = "Kartu Tanda Penduduk",
+				institusi = "Ekspedisi Tengah Malam",
 				nama = "Kurir #000",
 				nomorId = "RESI-666-VOID",
 				labelNomorId = "No. Resi",
@@ -744,15 +994,17 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Penerima: Satpam Jaga Malam",
 				masaBerlaku = "Des 2020",
 				cardCount = 1,
+				hasWatermark = false,
 			},
 			isAnomaly = true,
 			anomalyType = "Kurir Gaib",
 			consequenceIfAccepted = "KurirDrain",
-			explanation = "Anomali Kurir Gaib: Paket tidak terdaftar di Tab 5 Paket & Perbaikan dan menguras -15 Sanity jika diterima.",
+			explanation = "Anomali Kurir Gaib: Paket tidak terdaftar di Tab 5 Paket & Perbaikan, kartu kedaluwarsa (Des 2020) tanpa logo transparan, dan menguras -15 Sanity jika diterima.",
 		}
-	else
+	elseif pick == 8 then
 		return {
 			uid = nextUid(),
+			templateKey = "A_PANITIASTRES",
 			visitorType = "Mahasiswa Organisasi",
 			displayName = "Raka Pratama",
 			shirtColor = Color3.fromRGB(145, 40, 40),
@@ -773,8 +1025,8 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				"BIAR SEMUA ORANG DI KAMPUS INI DENGAR STRESNYA SAYA!!"
 			),
 			card = {
-				cardType = "KTM (Kartu Tanda Mahasiswa)",
-				institusi = "INSTITUT TEKNOLOGI KALIMANTAN",
+				cardType = "Kartu Tanda Mahasiswa",
+				institusi = "Institut Teknologi Kalimantan",
 				nama = "Raka Pratama",
 				nomorId = "11180000",
 				labelNomorId = "NIM",
@@ -782,63 +1034,262 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 				angkatanAtauRuang = "Angkatan 2018",
 				masaBerlaku = "Agu 2022",
 				cardCount = 1,
+				hasWatermark = true,
 			},
 			isAnomaly = true,
 			anomalyType = "Panitia Stres",
 			consequenceIfAccepted = "JumpscareKill",
 			explanation = "Anomali Agresif (Panitia Stres): KTM sudah kedaluwarsa (Agu 2022), tidak terdaftar di jadwal kegiatan malam, dan menunjukkan perilaku agresif.",
 		}
+	else
+		return {
+			uid = nextUid(),
+			templateKey = "A_TEKNISIPALSU",
+			visitorType = "Teknisi",
+			displayName = "Rudi Hartono",
+			shirtColor = Color3.fromRGB(48, 66, 82),
+			greeting = "Malam, Pak. Saya teknisi listrik darurat, diminta cek Gardu Listrik & Panel Utama Pos malam ini.",
+			cardQuestion = "Tolong tunjukkan ID Teknisi dan surat tugasnya terlebih dahulu, Pak.",
+			cardResponse = "Ini kartu pengenal teknisi saya, Pak. Saya cuma butuh masuk sebentar ke area panel listrik.",
+			reasonQuestion = "Perbaikan bagian mana dan apakah sudah tercatat di daftar teknisi malam ini?",
+			reasonResponse = "Cuma memutus lalu menyambung ulang kabel Gardu Listrik Utama pos, Pak. Tidak usah dicek di laptop, ini perintah mendadak.",
+			findingNote = "Mengaku Teknisi Rudi Hartono (Gardu Listrik Utama)",
+			quirkQuestion = "Kenapa di sekitar Bapak tercium bau kabel terbakar dan membawa tang pemotong besar?",
+			quirkResponse = "Namanya juga kerja di gardu listrik, Pak... sebentar lagi lampu pos ini memang waktunya dipadamkan.",
+			quirkSubOptions = buildQuirkSubs(
+				"Kartu pengenal Bapak kok agak pudar dan tanggal berlakunya sudah lewat?",
+				"Oh, itu cuma kartu lama yang belum sempat saya cetak ulang di kantor pusat.",
+				"Kenapa Bapak terus melirik ke arah kotak Gardu Listrik di luar pos?",
+				"Saya hanya memastikan kabel mana yang paling cepat diputus begitu gerbang dibuka.",
+				"Tadi Bapak bergumam soal memadamkan listrik pos?",
+				"Bukan apa-apa Pak, cuma menguji apakah cadangan listrik pos Bapak masih berfungsi."
+			),
+			card = {
+				cardType = "Kartu Tanda Pengenal Pegawai",
+				institusi = "Institut Teknologi Kalimantan",
+				nama = "Rudi Hartono",
+				nomorId = "TEK-ITK-999",
+				labelNomorId = "ID Teknisi",
+				prodiAtauUnit = "Teknisi Listrik",
+				angkatanAtauRuang = "Gardu Listrik Utama",
+				masaBerlaku = "Des 2022",
+				cardCount = 1,
+				hasWatermark = false,
+			},
+			isAnomaly = true,
+			anomalyType = "Teknisi Palsu",
+			consequenceIfAccepted = "BlackoutTrigger",
+			explanation = "Anomali Teknisi Palsu: ID TEK-ITK-999 tidak terdaftar di Tab 5 Paket & Teknisi, kartu tanpa logo transparan resmi dan sudah kedaluwarsa (Des 2022), serta menyabotase Gardu Listrik saat diterima masuk.",
+		}
 	end
 end
 
--- Mengacak urutan dan tipe pengunjung sepenuhnya setiap shift dimulai agar pemain tidak bisa menebak pola
--- Khusus Shift 1 (Perkenalan): TIDAK ADA pengunjung anomali (0 anomali, semuanya pengunjung normal).
-function VisitorGenerator.GenerateShiftList(count: number, shiftNum: number?): { VisitorProfile }
-	local normalPool = { 1, 2, 3, 4, 5, 6, 7, 8, 9 }
-	local anomalyPool = { 1, 2, 3, 4, 5, 6, 7, 8 }
-
-	-- Acak urutan pool normal & anomali (Fisher-Yates shuffle)
-	for i = #normalPool, 2, -1 do
-		local j = math.random(1, i)
-		normalPool[i], normalPool[j] = normalPool[j], normalPool[i]
+local function buildShiftCampusDataForVisitors(visitors: { VisitorProfile }): ShiftCampusData
+	local keysPresent: { [string]: boolean } = {}
+	for _, v in ipairs(visitors) do
+		if v.templateKey then
+			keysPresent[v.templateKey] = true
+		end
 	end
+
+	local asramaList: { ShiftAsramaRecord } = {}
+	local pinjamList: { ShiftPinjamRuangRecord } = {}
+	local kegiatanList: { ShiftKegiatanRecord } = {}
+	local dosenStafList: { ShiftDosenStafRecord } = {}
+	local paketList: { ShiftPaketTeknisiRecord } = {}
+
+	local addedAsrama: { [string]: boolean } = {}
+	local addedPinjam: { [string]: boolean } = {}
+	local addedKegiatan: { [string]: boolean } = {}
+	local addedDosenStaf: { [string]: boolean } = {}
+	local addedPaket: { [string]: boolean } = {}
+
+	local function addAsramaByIndex(idx: number)
+		local r = CampusDatabase.PenghuniAsrama[idx]
+		if r and not addedAsrama[r.kodeKamar] then
+			addedAsrama[r.kodeKamar] = true
+			table.insert(asramaList, {
+				nama = r.nama,
+				nim = r.nim,
+				prodi = r.prodi,
+				kamar = r.kamar,
+				kodeKamar = r.kodeKamar,
+				nomorTelepon = r.nomorTelepon,
+				masaBerlaku = r.masaBerlaku,
+				keterangan = r.keterangan,
+				statusTeleponDefault = r.statusTeleponDefault,
+				pesanTeleponDefault = r.pesanTeleponDefault,
+			})
+		end
+	end
+
+	local function addPinjamByIndex(idx: number)
+		local r = CampusDatabase.PeminjamanRuangan[idx]
+		if r and not addedPinjam[r.nim] then
+			addedPinjam[r.nim] = true
+			table.insert(pinjamList, {
+				peminjam = r.peminjam,
+				nim = r.nim,
+				prodi = r.prodi,
+				ruang = r.ruang,
+				jam = r.jam,
+				keperluan = r.keperluan,
+			})
+		end
+	end
+
+	local function addKegiatanByIndex(idx: number, includeRanggaGuest: boolean)
+		local r = CampusDatabase.JadwalKegiatan[idx]
+		if r and not addedKegiatan[r.organisasi] then
+			addedKegiatan[r.organisasi] = true
+			local tamuText = r.tamuUndangan or "Tidak ada tamu luar"
+			if idx == 1 and not includeRanggaGuest then
+				tamuText = "Tidak ada tamu luar"
+			end
+			table.insert(kegiatanList, {
+				organisasi = r.organisasi,
+				penanggungJawab = r.penanggungJawab,
+				nim = r.nim,
+				ruang = r.ruang,
+				jam = r.jam,
+				tamuUndangan = tamuText,
+			})
+		end
+	end
+
+	local function addDosenStafByIndex(idx: number)
+		local r = CampusDatabase.DosenDanStaf[idx]
+		if r and not addedDosenStaf[r.idStaf] then
+			addedDosenStaf[r.idStaf] = true
+			table.insert(dosenStafList, {
+				nama = r.nama,
+				idStaf = r.idStaf,
+				unit = r.unit,
+				ruang = r.ruang,
+				jadwal = r.jadwal,
+			})
+		end
+	end
+
+	local function addPaketByIndex(idx: number)
+		local r = CampusDatabase.PaketDanPerbaikan[idx]
+		if r and not addedPaket[r.idPetugas] then
+			addedPaket[r.idPetugas] = true
+			table.insert(paketList, {
+				kategori = r.kategori,
+				petugas = r.petugas,
+				idPetugas = r.idPetugas,
+				penerima = r.penerima,
+				detail = r.detail,
+			})
+		end
+	end
+
+	local ranggaComing = keysPresent["N_RANGGA"] == true
+	for _, v in ipairs(visitors) do
+		local k = v.templateKey
+		if k == "N_DIMAS" or k == "A_MAHASIGMA" then
+			addPinjamByIndex(1)
+		elseif k == "N_RIZKY" then
+			addAsramaByIndex(1)
+		elseif k == "A_MIMIC" then
+			addAsramaByIndex(2)
+		elseif k == "N_SURYO" then
+			addAsramaByIndex(3)
+		elseif k == "N_AULIA" then
+			addAsramaByIndex(4)
+		elseif k == "N_KEVIN" or k == "N_RANGGA" then
+			addKegiatanByIndex(1, ranggaComing)
+		elseif k == "N_REZA" then
+			addKegiatanByIndex(2, false)
+		elseif k == "N_HENDRA" then
+			addDosenStafByIndex(1)
+		elseif k == "N_SLAMET" then
+			addDosenStafByIndex(2)
+		elseif k == "N_BUDI" then
+			addPaketByIndex(1)
+		elseif k == "N_AGUS" then
+			addPaketByIndex(2)
+		elseif k == "N_SITI" then
+			addPinjamByIndex(3)
+		elseif k == "N_ILHAM" or k == "A_VOID" then
+			addPinjamByIndex(2)
+		end
+	end
+
+	return {
+		PenghuniAsrama = asramaList,
+		PeminjamanRuangan = pinjamList,
+		JadwalKegiatan = kegiatanList,
+		DosenDanStaf = dosenStafList,
+		PaketDanPerbaikan = paketList,
+	}
+end
+
+function VisitorGenerator.GenerateShiftRoster(count: number, shiftNum: number?): ({ VisitorProfile }, ShiftCampusData)
+	local anomalyPool = { 1, 2, 3, 4, 5, 6, 7, 8, 9 }
 	for i = #anomalyPool, 2, -1 do
 		local j = math.random(1, i)
 		anomalyPool[i], anomalyPool[j] = anomalyPool[j], anomalyPool[i]
 	end
 
-	-- Khusus Shift 1 tidak ada pengunjung anomali (0 anomali)
 	local currentShift = shiftNum or 1
 	local anomalyTargetCount = 0
 	if currentShift <= 1 then
-		anomalyTargetCount = 0 -- Shift 1 (Perkenalan): 0 Anomali (semua pengunjung normal)
+		anomalyTargetCount = 0
 	elseif currentShift == 2 or count <= 4 then
-		anomalyTargetCount = math.random(1, 2) -- Shift 2 (4 pengunjung: 1-2 Anomali)
+		anomalyTargetCount = math.random(1, 2)
 	else
-		anomalyTargetCount = math.random(2, 3) -- Shift 3+ (6 pengunjung: 2-3 Anomali)
-	end
-	local slotIsAnomaly: { boolean } = {}
-	for i = 1, count do
-		slotIsAnomaly[i] = (i <= anomalyTargetCount)
-	end
-	for i = count, 2, -1 do
-		local j = math.random(1, i)
-		slotIsAnomaly[i], slotIsAnomaly[j] = slotIsAnomaly[j], slotIsAnomaly[i]
+		anomalyTargetCount = math.random(2, 3)
 	end
 
-	local list: { VisitorProfile } = {}
-	local nIdx = 1
-	local aIdx = 1
-	for i = 1, count do
-		if slotIsAnomaly[i] then
-			table.insert(list, VisitorGenerator.CreateAnomalyVisitor(anomalyPool[aIdx]))
-			aIdx = (aIdx % #anomalyPool) + 1
-		else
-			table.insert(list, VisitorGenerator.CreateNormalVisitor(normalPool[nIdx]))
-			nIdx = (nIdx % #normalPool) + 1
+	local chosenAnomalies: { VisitorProfile } = {}
+	local blockedNormalPicks: { [number]: boolean } = {}
+	for i = 1, anomalyTargetCount do
+		local aPick = anomalyPool[((i - 1) % #anomalyPool) + 1]
+		local aProf = VisitorGenerator.CreateAnomalyVisitor(aPick)
+		table.insert(chosenAnomalies, aProf)
+		-- Hindari pengunjung asli dan penirunya datang bersamaan di shift yang sama
+		if aPick == 1 then
+			blockedNormalPicks[1] = true -- Dimas Anggara
+		elseif aPick == 4 then
+			blockedNormalPicks[13] = true -- Ilham Saputra
 		end
 	end
 
+	local normalPool: { number } = {}
+	for nPick = 1, 13 do
+		if not blockedNormalPicks[nPick] then
+			table.insert(normalPool, nPick)
+		end
+	end
+	for i = #normalPool, 2, -1 do
+		local j = math.random(1, i)
+		normalPool[i], normalPool[j] = normalPool[j], normalPool[i]
+	end
+
+	local normalTargetCount = math.max(0, count - #chosenAnomalies)
+	local combined: { VisitorProfile } = {}
+	for _, aProf in ipairs(chosenAnomalies) do
+		table.insert(combined, aProf)
+	end
+	for i = 1, normalTargetCount do
+		local nPick = normalPool[((i - 1) % #normalPool) + 1]
+		table.insert(combined, VisitorGenerator.CreateNormalVisitor(nPick))
+	end
+
+	-- Acak urutan kedatangan pengunjung di shift ini
+	for i = #combined, 2, -1 do
+		local j = math.random(1, i)
+		combined[i], combined[j] = combined[j], combined[i]
+	end
+
+	local shiftCampusData = buildShiftCampusDataForVisitors(combined)
+	return combined, shiftCampusData
+end
+
+function VisitorGenerator.GenerateShiftList(count: number, shiftNum: number?): { VisitorProfile }
+	local list, _ = VisitorGenerator.GenerateShiftRoster(count, shiftNum)
 	return list
 end
 
@@ -865,6 +1316,7 @@ local function copySanitizedCard(card: CardData): ClientCardData
 		angkatanAtauRuang = card.angkatanAtauRuang,
 		masaBerlaku = card.masaBerlaku,
 		cardCount = card.cardCount,
+		hasWatermark = card.hasWatermark,
 	}
 end
 

@@ -85,8 +85,9 @@ function AnomalyService.ResetCctvGlitch(onStateChangedCallback: () -> ())
 	onStateChangedCallback()
 end
 
-function AnomalyService.ShouldTriggerBlackout(processedVisitorsCount: number): boolean
-	return (not blackoutOccurredInShift) and (processedVisitorsCount >= blackoutVisitorTarget) and (not isBlackout)
+function AnomalyService.ShouldTriggerBlackout(_processedVisitorsCount: number): boolean
+	-- Mati lampu kini hanya dipicu jika pemain menerima Anomali Teknisi (Teknisi Palsu)
+	return false
 end
 
 function AnomalyService.TriggerBlackout(

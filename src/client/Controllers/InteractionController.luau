@@ -3,18 +3,17 @@
 -- Controller Client yang menangani input pemain:
 -- 1. Tombol Escape untuk menutup panel aktif
 -- 2. Tombol Panah Kiri/Kanan untuk mengganti kamera CCTV
--- 3. Tombol Angka 1 - 4 untuk menggunakan item di Hotbar Inventory (Kopi, Teh, Mie, Pentungan — GDD Bab 1.5)
--- 4. Menjembatani pengiriman aksi Client ke Server melalui RemoteEvent.
+-- 3. Tombol Angka 1 - 4 untuk memegang / menyimpan item dari Hotbar Inventory (Kopi, Teh, Mie, Pentungan)
+-- 4. Klik Kiri Mouse / Tombol F untuk menggunakan atau mengayunkan item pixel-art yang sedang dipegang
+-- 5. Menjembatani pengiriman aksi Client ke Server melalui RemoteEvent.
 
 local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local RemoteNames = require(Shared:WaitForChild("Constants"):WaitForChild("RemoteNames"))
 
-local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
 local UIController = require(script.Parent:WaitForChild("UIController"))
 
@@ -74,7 +73,9 @@ function InteractionController.Init(remotesFolder: Folder)
 		if processed then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.Backspace then
+		if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+			CameraController.ToggleFreeCursor()
+		elseif input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.Backspace then
 			UIController.CloseAllPanels()
 		elseif CameraController.IsCctvOpen() and input.KeyCode == Enum.KeyCode.Left then
 			CameraController.StepCctv(-1)
@@ -82,14 +83,16 @@ function InteractionController.Init(remotesFolder: Folder)
 		elseif CameraController.IsCctvOpen() and input.KeyCode == Enum.KeyCode.Right then
 			CameraController.StepCctv(1)
 			UIController.Refresh()
+		elseif input.KeyCode == Enum.KeyCode.F then
+			UIController.UseEquippedItem()
+		elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+			if UIController.CanTriggerHeldItemFromWorldClick() then
+				UIController.UseEquippedItem()
+			end
 		else
 			local slotIdx = HOTBAR_KEYCODES[input.KeyCode]
 			if slotIdx then
-				local itemId = GameConfig.ITEM_SLOT_ORDER[slotIdx]
-				if itemId and UIController.CanUseHotbarSlot(slotIdx) then
-					AudioController.PlayItemConsumeSound()
-					InteractionController.SendActionToServer(RemoteNames.ACTIONS.USE_ITEM, { itemId = itemId })
-				end
+				UIController.ToggleEquipSlot(slotIdx)
 			end
 		end
 	end)

@@ -8,6 +8,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local CameraController = {}
@@ -24,6 +25,49 @@ local cctvOpen = false
 local currentCctvIndex = 1
 local cctvConn: RBXScriptConnection? = nil
 local attackCutsceneConn: RBXScriptConnection? = nil
+
+local freeCursorEnabled = true
+local cursorPanelForcedFree = false
+local freeCursorModal: TextButton? = nil
+local cursorRenderBound = false
+
+local function syncCursorState()
+	local shouldBeFree = (attackCutsceneConn == nil) and (freeCursorEnabled or cursorPanelForcedFree)
+	if freeCursorModal then
+		freeCursorModal.Visible = shouldBeFree
+	end
+	if shouldBeFree then
+		UserInputService.MouseIconEnabled = true
+		if not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		end
+	end
+end
+
+function CameraController.BindFreeCursorModal(modalBtn: TextButton)
+	freeCursorModal = modalBtn
+	syncCursorState()
+end
+
+function CameraController.SetCursorPanelForcedFree(forcedFree: boolean)
+	cursorPanelForcedFree = forcedFree
+	syncCursorState()
+end
+
+function CameraController.SetFreeCursorEnabled(enabled: boolean)
+	freeCursorEnabled = enabled
+	syncCursorState()
+end
+
+function CameraController.ToggleFreeCursor(): boolean
+	freeCursorEnabled = not freeCursorEnabled
+	syncCursorState()
+	return freeCursorEnabled
+end
+
+function CameraController.IsFreeCursorEnabled(): boolean
+	return freeCursorEnabled
+end
 
 local function getTotalCctvCount(): number
 	local cctvFolder = ReplicatedStorage:FindFirstChild("CCTVNodes")
@@ -54,6 +98,11 @@ function CameraController.Init()
 		cam.CameraType = Enum.CameraType.Custom
 		cam.FieldOfView = 70
 	end
+	if not cursorRenderBound then
+		cursorRenderBound = true
+		RunService:BindToRenderStep("ITK_FreeCursorSync", Enum.RenderPriority.Camera.Value + 1, syncCursorState)
+	end
+	syncCursorState()
 end
 
 function CameraController.IsCctvOpen(): boolean

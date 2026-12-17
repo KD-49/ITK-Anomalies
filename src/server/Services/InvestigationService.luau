@@ -206,6 +206,36 @@ function InvestigationService.ResetForShift(isNewGame: boolean?)
 	end
 end
 
+function InvestigationService.ResetEvidenceIds(evidenceIds: { string })
+	local idSet: { [string]: boolean } = {}
+	for _, evId in ipairs(evidenceIds) do
+		idSet[evId] = true
+		if collectedEvidence[evId] then
+			collectedEvidence[evId] = nil
+			totalCollectedCount = math.max(0, totalCollectedCount - 1)
+		end
+		local rec = registeredEvidence[evId]
+		if rec then
+			rec.collected = false
+		end
+		local marker = registeredMarkers[evId]
+		if marker and marker.prompt and marker.prompt.Parent then
+			marker.prompt.Enabled = true
+		end
+	end
+
+	for i = #collectedOrder, 1, -1 do
+		if idSet[collectedOrder[i]] then
+			table.remove(collectedOrder, i)
+		end
+	end
+	for i = #findings, 1, -1 do
+		if idSet[findings[i].id] then
+			table.remove(findings, i)
+		end
+	end
+end
+
 function InvestigationService.CollectEvidence(evidenceId: string, player: Player?): boolean
 	if type(evidenceId) ~= "string" or evidenceId == "" or #evidenceId > 64 then
 		return false

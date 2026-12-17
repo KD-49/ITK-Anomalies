@@ -53,10 +53,12 @@ export type ClientVisitorData = {
 
 local activeNpcFolder: Folder? = nil
 local visitorList: { VisitorGenerator.VisitorProfile } = {}
+local shiftCampusData: VisitorGenerator.ShiftCampusData? = nil
 local currentVisitorIndex = 0
 local currentVisitor: CurrentVisitorState? = nil
 local motionGeneration = 0
 local activeMotionConnections: { RBXScriptConnection } = {}
+local activeChaseStrikeHandler: (() -> boolean)? = nil
 
 local function trackMotionConnection(conn: RBXScriptConnection)
 	table.insert(activeMotionConnections, conn)
@@ -64,6 +66,7 @@ end
 
 local function disconnectAllMotion()
 	motionGeneration += 1
+	activeChaseStrikeHandler = nil
 	for i = #activeMotionConnections, 1, -1 do
 		local conn = activeMotionConnections[i]
 		activeMotionConnections[i] = nil
@@ -126,16 +129,16 @@ local function findMotor6D(parent: Instance?, name: string): Motor6D?
 	return nil
 end
 
--- Ceklis ringkas (hanya garis besar pemeriksaan, dan Telepon Asrama hanya muncul jika pengunjung berkaitan dengan asrama)
+-- Ceklis 5 poin ringkas bergaya clipboard verifikasi (poin 5 Asrama & CCTV muncul relevan/otomatis)
 local function createFreshChecklist(profile: VisitorGenerator.VisitorProfile): { ChecklistItem }
 	local labels = {
-		"1. Periksa Kartu Identitas",
-		"2. Tanyakan Tujuan Kedatangan",
-		"3. Cocokkan Data di Laptop",
-		"4. Ajukan Pertanyaan / Cek CCTV",
+		"1. Kartu Identitas (KTM / KTP)",
+		"2. Penampilan & Sikap",
+		"3. Keperluan Masuk",
+		"4. Data Laptop Kampus",
 	}
-	if profile.relatedDormCode ~= nil then
-		table.insert(labels, "5. Hubungi Telepon Kamar Asrama")
+	if profile.relatedDormCode ~= nil or profile.cctvHintText ~= nil or profile.causesCctvGlitch == true then
+		table.insert(labels, "5. Asrama & CCTV")
 	end
 
 	local list: { ChecklistItem } = {}
@@ -148,6 +151,17 @@ local function createFreshChecklist(profile: VisitorGenerator.VisitorProfile): {
 		table.insert(list, item)
 	end
 	return list
+end
+
+local function ensureAsramaCctvChecklistItem(state: CurrentVisitorState)
+	if #state.checklist < 5 then
+		local item: ChecklistItem = {
+			id = 5,
+			label = "5. Asrama & CCTV",
+			status = "Belum",
+		}
+		table.insert(state.checklist, item)
+	end
 end
 
 local function addFindingNote(state: CurrentVisitorState, note: string)
@@ -489,7 +503,9 @@ end
 function VisitorService.PrepareShiftVisitors(visitorsPerShift: number, shiftNum: number): (number, number)
 	VisitorService.CleanupAllVisitors()
 	currentVisitorIndex = 0
-	visitorList = VisitorGenerator.GenerateShiftList(visitorsPerShift, shiftNum)
+	local generatedList, generatedCampusData = VisitorGenerator.GenerateShiftRoster(visitorsPerShift, shiftNum)
+	visitorList = generatedList
+	shiftCampusData = generatedCampusData
 
 	local anomalyCount = 0
 	for _, v in ipairs(visitorList) do
@@ -499,6 +515,10 @@ function VisitorService.PrepareShiftVisitors(visitorsPerShift: number, shiftNum:
 	end
 
 	return #visitorList, anomalyCount
+end
+
+function VisitorService.GetShiftCampusData(): VisitorGenerator.ShiftCampusData?
+	return shiftCampusData
 end
 
 function VisitorService.GetCurrentVisitor(): CurrentVisitorState?
@@ -533,7 +553,7 @@ end
 function VisitorService.MarkReasonAsked(): boolean
 	if currentVisitor and currentVisitor.arrivedAtLoket then
 		currentVisitor.reasonAsked = true
-		setChecklistItemAutoDone(currentVisitor, 2)
+		setChecklistItemAutoDone(currentVisitor, 3)
 		addFindingNote(currentVisitor, currentVisitor.profile.findingNote)
 		return true
 	end
@@ -543,7 +563,7 @@ end
 function VisitorService.MarkQuirkAsked(_subCategory: string?): boolean
 	if currentVisitor and currentVisitor.arrivedAtLoket then
 		currentVisitor.quirkAsked = true
-		setChecklistItemAutoDone(currentVisitor, 4)
+		setChecklistItemAutoDone(currentVisitor, 2)
 		return true
 	end
 	return false
@@ -554,13 +574,14 @@ function VisitorService.MarkFacilityChecked(facilityType: "Laptop" | "CCTV")
 		return
 	end
 	if facilityType == "Laptop" then
-		setChecklistItemAutoDone(currentVisitor, 3)
-	elseif facilityType == "CCTV" then
 		setChecklistItemAutoDone(currentVisitor, 4)
+	elseif facilityType == "CCTV" then
+		ensureAsramaCctvChecklistItem(currentVisitor)
+		setChecklistItemAutoDone(currentVisitor, 5)
 	end
 end
 
-function VisitorService.ToggleChecklistItemStatus(itemId: number): boolean
+function VisitorService.ToggleChecklistItemStatus(itemId: number, desiredStatus: string?): boolean
 	if not currentVisitor or not currentVisitor.arrivedAtLoket then
 		return false
 	end
@@ -572,12 +593,18 @@ function VisitorService.ToggleChecklistItemStatus(itemId: number): boolean
 		return false
 	end
 
-	if item.status == "Belum" or item.status == "Dilakukan" then
-		item.status = "Cocok"
-	elseif item.status == "Cocok" then
-		item.status = "Janggal"
+	if desiredStatus == "Cocok" then
+		item.status = if item.status == "Cocok" then "Dilakukan" else "Cocok"
+	elseif desiredStatus == "Janggal" then
+		item.status = if item.status == "Janggal" then "Dilakukan" else "Janggal"
 	else
-		item.status = "Dilakukan"
+		if item.status == "Belum" or item.status == "Dilakukan" then
+			item.status = "Cocok"
+		elseif item.status == "Cocok" then
+			item.status = "Janggal"
+		else
+			item.status = "Dilakukan"
+		end
 	end
 	return true
 end
@@ -586,19 +613,28 @@ end
 -- Menampilkan status panggilan secara jelas: TERHUBUNG (beserta balasan penghuni), GAGAL TERHUBUNG, atau SALAH NOMOR.
 function VisitorService.CallDormRoom(dialedInput: string): string
 	local cleanNum = string.gsub(dialedInput, "%s+", "")
-	local targetResident: typeof(CampusDatabase.PenghuniAsrama[1])? = nil
-	for _, r in ipairs(CampusDatabase.PenghuniAsrama) do
+	local activeAsramaList: { any } = if shiftCampusData and shiftCampusData.PenghuniAsrama
+		then shiftCampusData.PenghuniAsrama
+		else CampusDatabase.PenghuniAsrama
+
+	local targetResident: any = nil
+	local availablePhones: { string } = {}
+	for _, r in ipairs(activeAsramaList) do
+		table.insert(availablePhones, tostring(r.nomorTelepon))
 		if r.nomorTelepon == cleanNum or ("0" .. r.nomorTelepon) == cleanNum or r.kodeKamar == cleanNum then
 			targetResident = r
-			break
 		end
 	end
 
-	-- 1. SALAH NOMOR (Nomor tidak terdaftar di interkom asrama)
+	-- 1. SALAH NOMOR (Nomor tidak terdaftar di interkom asrama pada shift ini)
 	if not targetResident then
+		local hintPhones = if #availablePhones > 0
+			then ("Nomor terdaftar malam ini di Tab 1 Laptop: " .. table.concat(availablePhones, ", "))
+			else "Tidak ada penghuni asrama yang dijadwalkan keluar/menerima tamu pada shift ini."
 		return string.format(
-			"❌ STATUS: SALAH NOMOR\nNomor [%s] tidak terdaftar di interkom asrama ITK.\n(Nomor kamar terdaftar di Tab 1 Laptop: 101, 201, 104, 105)",
-			cleanNum
+			"❌ STATUS: SALAH NOMOR\nNomor [%s] tidak terdaftar di arsip asrama shift ini.\n(%s)",
+			cleanNum,
+			hintPhones
 		)
 	end
 
@@ -606,9 +642,8 @@ function VisitorService.CallDormRoom(dialedInput: string): string
 	local isMatchedWithCurrentVisitor = false
 
 	if currentVisitor and currentVisitor.arrivedAtLoket then
-		if #currentVisitor.checklist >= 5 then
-			setChecklistItemAutoDone(currentVisitor, 5)
-		end
+		ensureAsramaCctvChecklistItem(currentVisitor)
+		setChecklistItemAutoDone(currentVisitor, 5)
 		local prof = currentVisitor.profile
 
 		if prof.relatedDormCode == targetResident.kodeKamar then
@@ -941,8 +976,74 @@ function VisitorService.ChaseAndAttackPlayer(
 		local startCf = rootPart.CFrame
 
 		local revealConn: RBXScriptConnection? = nil
+		local chaseConn: RBXScriptConnection? = nil
+		local chaseResolved = false
+
+		local function playKnockbackDefend(towardPlayerDir: Vector3)
+			local knockbackStart = rootPart.Position
+			local knockbackEnd = knockbackStart - towardPlayerDir * 10
+			local kbElapsed = 0
+			local kbConn: RBXScriptConnection? = nil
+			kbConn = RunService.Heartbeat:Connect(function(rawKbDt: number)
+				if chaseGen ~= motionGeneration or not targetNpc or not targetNpc.Parent or not rootPart or not rootPart.Parent then
+					if kbConn and kbConn.Connected then
+						kbConn:Disconnect()
+					end
+					return
+				end
+				local kbDt = math.min(rawKbDt, 0.1)
+				kbElapsed += kbDt
+				local kbAlpha = math.clamp(kbElapsed / 0.45, 0, 1)
+				local kbXZ = knockbackStart:Lerp(knockbackEnd, kbAlpha)
+				local kbY = getGroundHrpY(targetNpc, kbXZ.X, kbXZ.Z, knockbackStart.Y)
+				local kbPos = Vector3.new(kbXZ.X, kbY, kbXZ.Z)
+				rootPart.CFrame = safeLookAt(kbPos, kbPos + towardPlayerDir, towardPlayerDir)
+
+				if kbAlpha >= 1 then
+					if kbConn and kbConn.Connected then
+						kbConn:Disconnect()
+					end
+					kbConn = nil
+					if targetNpc and targetNpc.Parent then
+						targetNpc:Destroy()
+					end
+					if chaseGen == motionGeneration then
+						onDefended()
+					end
+				end
+			end)
+			if kbConn then
+				trackMotionConnection(kbConn)
+			end
+		end
+
+		activeChaseStrikeHandler = function(): boolean
+			if chaseResolved or chaseGen ~= motionGeneration or not targetNpc or not targetNpc.Parent or not rootPart or not rootPart.Parent then
+				return false
+			end
+			if not onCheckPentunganDefend() then
+				return false
+			end
+			chaseResolved = true
+			activeChaseStrikeHandler = nil
+			if revealConn and revealConn.Connected then
+				revealConn:Disconnect()
+			end
+			revealConn = nil
+			if chaseConn and chaseConn.Connected then
+				chaseConn:Disconnect()
+			end
+			chaseConn = nil
+
+			local pHrp = getClosestPlayerHrp(rootPart.Position)
+			local targetPos = if pHrp then pHrp.Position else MapWaypoints.LOKET_PROMPT_POS
+			local dir = safeFlatUnit(targetPos - rootPart.Position, Vector3.new(0, 0, -1))
+			playKnockbackDefend(dir)
+			return true
+		end
+
 		revealConn = RunService.Heartbeat:Connect(function(rawDt: number)
-			if chaseGen ~= motionGeneration or not targetNpc or not targetNpc.Parent or not rootPart or not rootPart.Parent then
+			if chaseResolved or chaseGen ~= motionGeneration or not targetNpc or not targetNpc.Parent or not rootPart or not rootPart.Parent then
 				if revealConn and revealConn.Connected then
 					revealConn:Disconnect()
 				end
@@ -981,10 +1082,9 @@ function VisitorService.ChaseAndAttackPlayer(
 				local chaseElapsed = 0
 				local totalRunDist = 0
 				local lastMoveDir = safeFlatUnit(rootPart.CFrame.LookVector, Vector3.new(0, 0, -1))
-				local chaseConn: RBXScriptConnection? = nil
 
 				chaseConn = RunService.Heartbeat:Connect(function(rawChaseDt: number)
-					if chaseGen ~= motionGeneration or not targetNpc or not targetNpc.Parent or not rootPart or not rootPart.Parent then
+					if chaseResolved or chaseGen ~= motionGeneration or not targetNpc or not targetNpc.Parent or not rootPart or not rootPart.Parent then
 						if chaseConn and chaseConn.Connected then
 							chaseConn:Disconnect()
 						end
@@ -1036,48 +1136,16 @@ function VisitorService.ChaseAndAttackPlayer(
 
 					-- Cek apakah sudah mencapai jarak menerkam/menggigit pemain (atau waktu habis)
 					if flatDist <= GameConfig.CHASE.CATCH_DISTANCE or chaseElapsed >= GameConfig.CHASE.MAX_CHASE_TIME then
+						chaseResolved = true
+						activeChaseStrikeHandler = nil
 						if chaseConn and chaseConn.Connected then
 							chaseConn:Disconnect()
 						end
 						chaseConn = nil
 
-						-- Jika pemain punya Pentungan, pukul mundur anomali tepat saat ia menerkam!
+						-- Jika pemain sedang memegang Pentungan, pukul mundur anomali tepat saat ia menerkam!
 						if onCheckPentunganDefend() then
-							local knockbackStart = rootPart.Position
-							local knockbackEnd = knockbackStart - moveDir * 10
-							local kbElapsed = 0
-							local kbConn: RBXScriptConnection? = nil
-							kbConn = RunService.Heartbeat:Connect(function(rawKbDt: number)
-								if chaseGen ~= motionGeneration or not targetNpc or not targetNpc.Parent or not rootPart or not rootPart.Parent then
-									if kbConn and kbConn.Connected then
-										kbConn:Disconnect()
-									end
-									return
-								end
-								local kbDt = math.min(rawKbDt, 0.1)
-								kbElapsed += kbDt
-								local kbAlpha = math.clamp(kbElapsed / 0.45, 0, 1)
-								local kbXZ = knockbackStart:Lerp(knockbackEnd, kbAlpha)
-								local kbY = getGroundHrpY(targetNpc, kbXZ.X, kbXZ.Z, knockbackStart.Y)
-								local kbPos = Vector3.new(kbXZ.X, kbY, kbXZ.Z)
-								rootPart.CFrame = safeLookAt(kbPos, kbPos + moveDir, moveDir)
-
-								if kbAlpha >= 1 then
-									if kbConn and kbConn.Connected then
-										kbConn:Disconnect()
-									end
-									kbConn = nil
-									if targetNpc and targetNpc.Parent then
-										targetNpc:Destroy()
-									end
-									if chaseGen == motionGeneration then
-										onDefended()
-									end
-								end
-							end)
-							if kbConn then
-								trackMotionConnection(kbConn)
-							end
+							playKnockbackDefend(moveDir)
 						else
 							-- Posisikan tepat di depan wajah pemain dan animasikan gerakan menerkam/menggigit selama cutscene berlangsung
 							onCaughtOrBitten(targetNpc)
@@ -1135,6 +1203,13 @@ function VisitorService.ChaseAndAttackPlayer(
 			trackMotionConnection(revealConn)
 		end
 	end)
+end
+
+function VisitorService.TryActivePentunganStrike(): boolean
+	if activeChaseStrikeHandler then
+		return activeChaseStrikeHandler()
+	end
+	return false
 end
 
 return VisitorService

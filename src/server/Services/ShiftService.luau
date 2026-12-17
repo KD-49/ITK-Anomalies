@@ -20,6 +20,7 @@ local InventoryShopService = require(script.Parent:WaitForChild("InventoryShopSe
 local InvestigationService = require(script.Parent:WaitForChild("InvestigationService"))
 local SanityService = require(script.Parent:WaitForChild("SanityService"))
 local VisitorService = require(script.Parent:WaitForChild("VisitorService"))
+local Shift5InvestigationService = require(script.Parent:WaitForChild("Shift5InvestigationService"))
 
 local ShiftService = {}
 
@@ -92,6 +93,7 @@ function ShiftService.BroadcastState()
 		blackoutRemainingSeconds = AnomalyService.GetBlackoutRemainingSeconds(),
 		isCctvGlitched = AnomalyService.IsCctvGlitched(),
 		lastPhoneResponse = lastPhoneResponse,
+		campusData = VisitorService.GetShiftCampusData(),
 		inventoryShop = InventoryShopService.GetClientState(),
 		investigation = InvestigationService.GetProgressSummary(),
 	}
@@ -129,6 +131,7 @@ local function triggerSanityDepletedGameOver()
 	isTransitioning = false
 	wiringSession = nil
 	AnomalyService.ResetForShift(stats.totalVisitors)
+	Shift5InvestigationService.Reset()
 	VisitorService.CleanupAllVisitors()
 	gameOverData = {
 		shiftNumber = shiftNumber,
@@ -151,6 +154,7 @@ local function triggerBlackoutTimeoutGameOver()
 	isTransitioning = false
 	wiringSession = nil
 	AnomalyService.ResetForShift(stats.totalVisitors)
+	Shift5InvestigationService.Reset()
 	VisitorService.CleanupAllVisitors()
 	gameOverData = {
 		shiftNumber = shiftNumber,
@@ -164,7 +168,7 @@ local function triggerBlackoutTimeoutGameOver()
 	ShiftService.BroadcastState()
 end
 
-local function finishShiftAndCalculateReport()
+local function finishShiftAndCalculateReport(investigationSummary: { [string]: any }?)
 	phase = "Result"
 	isTransitioning = false
 	wiringSession = nil
@@ -207,17 +211,22 @@ local function finishShiftAndCalculateReport()
 		rankBonus = rankBonus,
 		salary = salary,
 		totalCoinsNow = InventoryShopService.GetCoins(),
+		investigationSummary = investigationSummary,
 	}
 	ShiftService.BroadcastState()
 end
 
 local function spawnNextVisitorInShift()
-	if phase ~= "Active" or VisitorService.GetCurrentVisitor() ~= nil or isTransitioning then
+	if phase ~= "Active" or VisitorService.GetCurrentVisitor() ~= nil or isTransitioning or Shift5InvestigationService.IsActive() then
 		return
 	end
 
 	if not VisitorService.HasRemainingVisitors() then
-		finishShiftAndCalculateReport()
+		if shiftNumber == 5 then
+			Shift5InvestigationService.StartInvestigationPhase()
+		else
+			finishShiftAndCalculateReport()
+		end
 		return
 	end
 
@@ -259,6 +268,7 @@ function ShiftService.StartShift(targetShift: number, options: { isNewGame: bool
 	AnomalyService.ResetForShift(visitorsForShift)
 	InventoryShopService.ResetForShift(isNewGame)
 	InvestigationService.ResetForShift(isNewGame)
+	Shift5InvestigationService.Reset()
 
 	EnvironmentService.SetGateOpen(false)
 	EnvironmentService.SetGateTutorialActive(true)
@@ -276,6 +286,25 @@ function ShiftService.StartShift(targetShift: number, options: { isNewGame: bool
 		normalRejected = 0,
 	}
 
+	ShiftService.BroadcastState()
+end
+
+local function startDevSkipToShift5Investigation()
+	shiftSessionId += 1
+	shiftNumber = 5
+	phase = "Active"
+	isTransitioning = false
+	wiringSession = nil
+	shiftReport = nil
+	gameOverData = nil
+	AnomalyService.ResetForShift(GameConfig.GetVisitorsForShift(5))
+	VisitorService.CleanupAllVisitors()
+	EnvironmentService.SetGateTutorialActive(false)
+	EnvironmentService.SetGateOpen(true)
+	if openPanelEvent then
+		openPanelEvent:FireAllClients(RemoteNames.PANELS.CLOSE_LOKET)
+	end
+	Shift5InvestigationService.StartInvestigationPhase()
 	ShiftService.BroadcastState()
 end
 
@@ -321,26 +350,24 @@ local function handleDecision(_player: Player, accept: boolean)
 		return
 	end
 
-	local function scheduleBlackoutIfDue()
-		if AnomalyService.ShouldTriggerBlackout(stats.processed) then
-			task.delay(1.0, function()
-				if mySessionId ~= shiftSessionId or getPhase() ~= "Active" then
-					return
-				end
-				AnomalyService.TriggerBlackout(
-					function()
-						return mySessionId == shiftSessionId and getPhase() == "Active"
-					end,
-					function()
-						if mySessionId == shiftSessionId then
-							ShiftService.BroadcastState()
-						end
-					end,
-					triggerSanityDepletedGameOver,
-					triggerBlackoutTimeoutGameOver
-				)
-			end)
-		end
+	local function triggerTeknisiBlackout()
+		task.delay(1.8, function()
+			if mySessionId ~= shiftSessionId or getPhase() ~= "Active" then
+				return
+			end
+			AnomalyService.TriggerBlackout(
+				function()
+					return mySessionId == shiftSessionId and getPhase() == "Active"
+				end,
+				function()
+					if mySessionId == shiftSessionId then
+						ShiftService.BroadcastState()
+					end
+				end,
+				triggerSanityDepletedGameOver,
+				triggerBlackoutTimeoutGameOver
+			)
+		end)
 	end
 
 	if openPanelEvent then
@@ -393,7 +420,6 @@ local function handleDecision(_player: Player, accept: boolean)
 						triggerSanityDepletedGameOver()
 						return
 					end
-					scheduleBlackoutIfDue()
 					task.delay(GameConfig.SHIFT.NEXT_VISITOR_DELAY, function()
 						if mySessionId ~= shiftSessionId or getPhase() ~= "Active" then
 							return
@@ -422,6 +448,10 @@ local function handleDecision(_player: Player, accept: boolean)
 			end
 			if prof.consequenceIfAccepted == "KurirDrain" then
 				ShiftService.BroadcastState()
+			elseif prof.consequenceIfAccepted == "BlackoutTrigger" then
+				if not (shiftNumber == 5 and not VisitorService.HasRemainingVisitors()) then
+					triggerTeknisiBlackout()
+				end
 			end
 		end
 	else
@@ -432,8 +462,6 @@ local function handleDecision(_player: Player, accept: boolean)
 			stats.normalRejected += 1
 		end
 	end
-
-	scheduleBlackoutIfDue()
 
 	VisitorService.DismissVisitor(activeVis.model, accept, function()
 		if mySessionId ~= shiftSessionId or getPhase() ~= "Active" then
@@ -513,7 +541,9 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 	end
 
 	local now = os.clock()
-	local minInterval = if actionType == RemoteNames.ACTIONS.CONNECT_WIRE then 0.02 else 0.06
+	local minInterval = if actionType == RemoteNames.ACTIONS.CONNECT_WIRE or actionType == RemoteNames.ACTIONS.EQUIP_ITEM
+		then 0.02
+		else 0.06
 	local lastAt = playerLastActionAt[player] or 0
 	if (now - lastAt) < minInterval then
 		return
@@ -552,6 +582,12 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 		if phase == "GameOver" then
 			ShiftService.StartShift(shiftNumber, { isNewGame = false, isRetry = true })
 		end
+	elseif actionType == RemoteNames.ACTIONS.RESTART_GAME then
+		if phase == "GameOver" then
+			ShiftService.StartShift(1, { isNewGame = true, isRetry = false })
+		end
+	elseif actionType == RemoteNames.ACTIONS.DEV_SKIP_SHIFT5 then
+		startDevSkipToShift5Investigation()
 	elseif actionType == RemoteNames.ACTIONS.CONNECT_WIRE then
 		handleConnectWire(player, payload)
 	elseif actionType == RemoteNames.ACTIONS.POWER_REPAIRED then
@@ -562,15 +598,28 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 			ShiftService.BroadcastState()
 		end
 	elseif actionType == RemoteNames.ACTIONS.BUY_ITEM then
-		-- Warung Malam hanya dapat diakses setelah shift selesai (fase Result)
-		if phase == "Result" and type(payload.itemId) == "string" and #payload.itemId <= 24 then
+		if phase ~= "GameOver" and type(payload.itemId) == "string" and #payload.itemId <= 24 then
 			InventoryShopService.BuyItem(payload.itemId)
 			ShiftService.BroadcastState()
 		end
-	elseif actionType == RemoteNames.ACTIONS.USE_ITEM then
-		if (phase == "Active" or phase == "WaitingForGate") and type(payload.itemId) == "string" and #payload.itemId <= 24 then
-			InventoryShopService.UseItem(payload.itemId)
+	elseif actionType == RemoteNames.ACTIONS.EQUIP_ITEM then
+		if phase ~= "GameOver" then
+			local rawSlot = payload.slotIndex
+			local targetSlot = if type(rawSlot) == "number" and rawSlot >= 1 and rawSlot <= GameConfig.INVENTORY_MAX_SLOTS
+				then math.floor(rawSlot)
+				else nil
+			InventoryShopService.SetEquippedSlot(targetSlot)
 			ShiftService.BroadcastState()
+		end
+	elseif actionType == RemoteNames.ACTIONS.USE_ITEM then
+		if phase == "Active" or phase == "WaitingForGate" then
+			local _, eqId = InventoryShopService.GetEquippedSlot()
+			if eqId == "Pentungan" and phase == "Active" and VisitorService.TryActivePentunganStrike() then
+				ShiftService.BroadcastState()
+			else
+				InventoryShopService.UseEquippedItem()
+				ShiftService.BroadcastState()
+			end
 		end
 	elseif actionType == RemoteNames.ACTIONS.DRINK_WATER then
 		if phase == "Active" or phase == "WaitingForGate" then
@@ -595,7 +644,8 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 		end
 	elseif actionType == RemoteNames.ACTIONS.TOGGLE_CHECKLIST then
 		if phase == "Active" and type(payload.itemId) == "number" then
-			if VisitorService.ToggleChecklistItemStatus(payload.itemId) then
+			local desiredStatus = if type(payload.desiredStatus) == "string" then payload.desiredStatus else nil
+			if VisitorService.ToggleChecklistItemStatus(payload.itemId, desiredStatus) then
 				ShiftService.BroadcastState()
 			end
 		end
@@ -664,7 +714,14 @@ function ShiftService.Init()
 	VisitorService.Init()
 	InvestigationService.Init()
 	SanityService.SetOnSanityDepleted(triggerSanityDepletedGameOver)
-
+	Shift5InvestigationService.Init(cutsceneEvent, ShiftService.BroadcastState, function(building, count)
+		finishShiftAndCalculateReport({
+			building = building,
+			collectedCount = count,
+			totalEvidence = 3,
+		})
+	end)
+	
 	EnvironmentService.Init({
 		onOpenGateStartShift = function(_player: Player)
 			handleGateOpenedByPlayer()
@@ -779,9 +836,10 @@ function ShiftService.Init()
 		actionEvent.OnServerEvent:Connect(onClientAction)
 	end
 
-	Players.PlayerAdded:Connect(function()
+	Players.PlayerAdded:Connect(function(player: Player)
 		task.delay(1.0, function()
 			ShiftService.BroadcastState()
+			Shift5InvestigationService.SyncHudToPlayer(player)
 		end)
 	end)
 

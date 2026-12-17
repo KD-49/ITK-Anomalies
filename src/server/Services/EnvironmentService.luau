@@ -723,32 +723,30 @@ local function setupCctvCameraNodes()
 		cfVal.Parent = cctvFolder
 	end
 
-	-- Kumpulkan CctvMount dari Workspace.GedungA.Triggers & Workspace.GedungB.Triggers (slot 6+)
+	-- Kumpulkan CctvMount dari Workspace.GedungA & GedungB (termasuk jika model Gedung B bernama 'Model' di Studio)
 	local buildingMounts: { [string]: { BuildingCctvMount } } = {
 		["Gedung A"] = {},
 		["Gedung B"] = {},
 	}
-	local buildingDefs: { { modelName: string, building: "Gedung A" | "Gedung B" } } = {
-		{ modelName = "GedungA", building = "Gedung A" },
-		{ modelName = "GedungB", building = "Gedung B" },
-	}
-	for _, bDef in ipairs(buildingDefs) do
-		local bModel = Workspace:FindFirstChild(bDef.modelName)
-		local tFolder = if bModel then bModel:FindFirstChild("Triggers") else nil
-		if tFolder then
-			for _, desc in ipairs(tFolder:GetDescendants()) do
+	local buildingList: { "Gedung A" | "Gedung B" } = { "Gedung A", "Gedung B" }
+	for _, bTarget in ipairs(buildingList) do
+		local bModel = EnvironmentService.FindBuildingModel(bTarget)
+		if bModel then
+			local searchRoot = bModel:FindFirstChild("Triggers") or bModel
+			for _, desc in ipairs(searchRoot:GetDescendants()) do
 				if desc:IsA("BasePart") then
 					local rawType = desc:GetAttribute("TriggerType")
-					if rawType == "CctvMount" then
+					local isCctvPart = (rawType == "CctvMount") or (string.find(desc.Name, "CCTV", 1, true) ~= nil and (string.sub(desc.Name, 1, 3) == "GA_" or string.sub(desc.Name, 1, 3) == "GB_"))
+					if isCctvPart then
 						local rawBuilding = desc:GetAttribute("Building")
 						local bName: "Gedung A" | "Gedung B" = if rawBuilding == "Gedung A"
 							then "Gedung A"
 							elseif rawBuilding == "Gedung B" then "Gedung B"
-							else bDef.building
+							else bTarget
 						local rawTitle = desc:GetAttribute("Title")
 						local disp = if type(rawTitle) == "string" and rawTitle ~= ""
 							then rawTitle
-							else ("CCTV — " .. bName .. " (" .. desc.Name .. ")")
+							else ("CCTV — " .. bName)
 						table.insert(buildingMounts[bName], {
 							building = bName,
 							displayName = disp,
@@ -761,8 +759,8 @@ local function setupCctvCameraNodes()
 	end
 
 	local nextId = baseSlots
-	for _, bDef in ipairs(buildingDefs) do
-		local mounts = buildingMounts[bDef.building]
+	for _, bTarget in ipairs(buildingList) do
+		local mounts = buildingMounts[bTarget]
 		if mounts and #mounts > 0 then
 			for _, mount in ipairs(mounts) do
 				nextId += 1
@@ -774,7 +772,7 @@ local function setupCctvCameraNodes()
 			end
 		elseif MapWaypoints.BUILDING_CCTV_FALLBACKS then
 			for _, fb in ipairs(MapWaypoints.BUILDING_CCTV_FALLBACKS) do
-				if fb.building == bDef.building then
+				if fb.building == bTarget then
 					nextId += 1
 					local cfVal = Instance.new("CFrameValue")
 					cfVal.Name = "Camera_" .. tostring(nextId)
@@ -903,34 +901,49 @@ local function bindSingleBuildingTriggerPart(part: BasePart, defaultBuilding: "G
 	return false
 end
 
-function EnvironmentService.ScanBuildingTriggers()
-	local buildingTargets: { { modelName: string, building: "Gedung A" | "Gedung B" } } = {
-		{ modelName = "GedungA", building = "Gedung A" },
-		{ modelName = "GedungB", building = "Gedung B" },
-	}
+function EnvironmentService.FindBuildingModel(building: "Gedung A" | "Gedung B"): Instance?
+	local aliases = if building == "Gedung A"
+		then { "GedungA", "Gedung A" }
+		else { "GedungB", "Gedung B" }
+	for _, alias in ipairs(aliases) do
+		local direct = Workspace:FindFirstChild(alias)
+		if direct then
+			return direct
+		end
+	end
+	local signature = if building == "Gedung A" then "GA_L1_Absensi" else "GB_L1_LogB102"
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child:IsA("Model") or child:IsA("Folder") then
+			if child:FindFirstChild(signature, true) then
+				return child
+			end
+		end
+	end
+	return nil
+end
 
-	for _, target in ipairs(buildingTargets) do
-		local model = Workspace:FindFirstChild(target.modelName)
+function EnvironmentService.SetBuildingTriggerPromptsEnabled(enabled: boolean)
+	for part, _ in pairs(boundTriggerParts) do
+		if part and part.Parent then
+			local p = part:FindFirstChild("BuildingTriggerPrompt")
+			if p and p:IsA("ProximityPrompt") then
+				p.Enabled = enabled
+			end
+		end
+	end
+end
+
+function EnvironmentService.ScanBuildingTriggers()
+	local buildingTargets: { "Gedung A" | "Gedung B" } = { "Gedung A", "Gedung B" }
+
+	for _, bName in ipairs(buildingTargets) do
+		local model = EnvironmentService.FindBuildingModel(bName)
 		if not model then
-			warn(
-				string.format(
-					"[EnvironmentService] Model '%s' belum ditemukan di Workspace; memakai fallback MapWaypoints.",
-					target.modelName
-				)
-			)
 			continue
 		end
 
-		-- Bersihkan script liar di dalam model gedung agar tetap server-authoritative
 		for _, desc in ipairs(model:GetDescendants()) do
 			if desc:IsA("Script") or desc:IsA("LocalScript") then
-				warn(
-					string.format(
-						"[EnvironmentService] Menghapus script liar '%s' dari Workspace.%s.",
-						desc.Name,
-						target.modelName
-					)
-				)
 				desc:Destroy()
 			end
 		end
@@ -945,36 +958,19 @@ function EnvironmentService.ScanBuildingTriggers()
 		end
 
 		local triggersFolder = model:FindFirstChild("Triggers")
-		if not triggersFolder then
-			warn(
-				string.format(
-					"[EnvironmentService] Folder 'Triggers' belum ditemukan di Workspace.%s; memakai fallback MapWaypoints.",
-					target.modelName
-				)
-			)
-			continue
-		end
-
-		for _, desc in ipairs(triggersFolder:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				bindSingleBuildingTriggerPart(desc, target.building)
-			end
-		end
-
-		if not watchedTriggerContainers[triggersFolder] then
-			watchedTriggerContainers[triggersFolder] = true
-			triggersFolder.DescendantAdded:Connect(function(desc: Instance)
+		if triggersFolder then
+			for _, desc in ipairs(triggersFolder:GetDescendants()) do
 				if desc:IsA("BasePart") then
-					task.defer(function()
-						local isCctv = bindSingleBuildingTriggerPart(desc, target.building)
-						if isCctv then
-							setupCctvCameraNodes()
-						end
-					end)
-				elseif desc:IsA("Script") or desc:IsA("LocalScript") then
-					desc:Destroy()
+					bindSingleBuildingTriggerPart(desc, bName)
 				end
-			end)
+			end
+		else
+			local prefix = if bName == "Gedung A" then "GA_" else "GB_"
+			for _, desc in ipairs(model:GetDescendants()) do
+				if desc:IsA("BasePart") and string.sub(desc.Name, 1, 3) == prefix then
+					bindSingleBuildingTriggerPart(desc, bName)
+				end
+			end
 		end
 	end
 
@@ -1333,8 +1329,8 @@ function EnvironmentService.Init(callbacks: EnvironmentCallbacks)
 	createPromptNode(
 		"Prompt_DispenserAir",
 		waterPromptPos,
-		"Dispenser Air Putih",
-		"Minum Air Putih (+5 Sanity, CD 1m)",
+		"Galon Dispenser Air Putih",
+		"Ambil Air Putih (Gratis, CD 1m)",
 		0.3,
 		callbacks.onInteractWaterDispenser,
 		8

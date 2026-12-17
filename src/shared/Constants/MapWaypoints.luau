@@ -37,19 +37,22 @@ local MapWaypoints = {
 		[5] = CFrame.lookAt(Vector3.new(-165.0, 77.5, 32.0), Vector3.new(-183.0, 71.5, 42.9)),
 	},
 
-	-- Koordinat fallback pintu masuk & CCTV tambahan untuk Gedung A dan Gedung B
-	GEDUNG_A_ENTRANCE = Vector3.new(-518.0, 52.4, 205.0),
-	GEDUNG_B_ENTRANCE = Vector3.new(-440.0, 37.4, 200.0),
+	-- Koordinat pintu masuk & teras utama asli Gedung A dan Gedung B di Workspace
+	MOTOR_PATROLI_POS_FALLBACK = Vector3.new(-141.53, 69.5, -13.89),
+	GEDUNG_A_ENTRANCE = Vector3.new(-942.5, 54.0, 74.0),
+	GEDUNG_A_MOTOR_PARK = Vector3.new(-933.5, 54.0, 62.0),
+	GEDUNG_B_ENTRANCE = Vector3.new(-942.0, 38.0, -96.0),
+	GEDUNG_B_MOTOR_PARK = Vector3.new(-931.5, 38.0, -82.0),
 	BUILDING_CCTV_FALLBACKS = {
 		{
 			building = "Gedung A",
 			displayName = "CCTV 6 — Teras & Lobby Gedung A",
-			cframe = CFrame.lookAt(Vector3.new(-520.0, 64.4, 206.0), Vector3.new(-590.0, 53.9, 252.0)),
+			cframe = CFrame.lookAt(Vector3.new(-940.35, 67.41, 59.42), Vector3.new(-945.18, 55.0, 143.32)),
 		},
 		{
 			building = "Gedung B",
 			displayName = "CCTV 7 — Teras & Atrium Gedung B",
-			cframe = CFrame.lookAt(Vector3.new(-434.0, 49.4, 190.0), Vector3.new(-362.0, 38.9, 306.0)),
+			cframe = CFrame.lookAt(Vector3.new(-933.74, 51.41, -64.81), Vector3.new(-1027.0, 40.0, -125.0)),
 		},
 	},
 }
