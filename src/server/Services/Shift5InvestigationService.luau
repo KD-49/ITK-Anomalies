@@ -1,16 +1,23 @@
 --!strict
 -- Shift5InvestigationService.luau
--- Mengelola alur investigasi Shift 5:
--- 1. Pengunjung terakhir selesai -> memunculkan Laporan/Jurnal Penyelidikan di tengah layar.
--- 2. Interaksi menggunakan model 3D asli 'Motor Supri' di samping Pos Satpam (serta klon Motor Supri yang diparkir di teras gedung).
--- 3. Teleport ke pintu masuk asli Gedung A atau Gedung B + penempatan 1 Kunci & 3 Barang Bukti tepat di dalam ruangan gedung.
--- 4. Gangguan lampu berkedip -> Kembali ke Motor Supri -> Cutscene Ending & Laporan Selesai Shift 5.
+-- Mengelola alur investigasi akhir Shift 5 secara penuh & anti-bug:
+-- 1. Memilih 1 gedung (Gedung A atau Gedung B); gedung yang tidak terpilih TIDAK di-highlight dan diblokir aksesnya.
+-- 2. Interaksi menggunakan Motor Supri di Pos Satpam -> Teleport ke pintu masuk gedung terpilih.
+-- 3. Menempatkan 1 Kunci & 3 Barang Bukti HANYA di gedung terpilih + klon Motor Patroli untuk kabur.
+-- 4. Mengaktifkan Anomali OwO di gedung terpilih yang mengejar pemain lebih cepat dari kecepatan lari pemain,
+--    TIDAK bisa keluar ke gedung lain, dan TIDAK bisa nyangkut pada furnitur/benda sekitar (Pathfinding + Breadcrumb + Kinematic).
+-- 5. Jika tertangkap OwO -> Audio "Sorry ye" + Cutscene -> Game Over.
+-- 6. Jika lolos dengan 3/3 bukti ke Motor Patroli -> Layar gelap -> Kembali ke Lobby.
 
+local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local MapWaypoints = require(Shared:WaitForChild("Constants"):WaitForChild("MapWaypoints"))
 local RemoteNames = require(Shared:WaitForChild("Constants"):WaitForChild("RemoteNames"))
 
@@ -35,12 +42,24 @@ type EvidenceSpec = {
 	propKind: PropKind,
 }
 
+type BuildingBounds = {
+	minX: number,
+	maxX: number,
+	minY: number,
+	maxY: number,
+	minZ: number,
+	maxZ: number,
+	barrierZ: number,
+}
+
 type BuildingPlan = {
 	building: BuildingTarget,
 	roomCode: string,
 	entrancePos: Vector3,
 	entranceLookAt: Vector3,
 	motorParkPos: Vector3,
+	owoFallbackSpawnPos: Vector3,
+	bounds: BuildingBounds,
 	keyId: string,
 	keyTitle: string,
 	keyRoomHint: string,
@@ -66,12 +85,22 @@ local BUILDING_PLANS: { [BuildingTarget]: BuildingPlan } = {
 		entrancePos = MapWaypoints.GEDUNG_A_ENTRANCE,
 		entranceLookAt = Vector3.new(-945.18, 55.0, 143.32),
 		motorParkPos = MapWaypoints.GEDUNG_A_MOTOR_PARK,
+		owoFallbackSpawnPos = Vector3.new(-854.77, 56.5, 118.0),
+		bounds = {
+			minX = -1085,
+			maxX = -690,
+			minY = 32,
+			maxY = 128,
+			minZ = 22,
+			maxZ = 346,
+			barrierZ = 22,
+		},
 		keyId = "KEY_GA_209",
 		keyTitle = "Kunci A-209",
 		keyRoomHint = "Ruang Layanan Dokumen (Lt. 1)",
 		keyAnchorName = "GA_L1_LayananDokumen",
 		keyFallbackPos = Vector3.new(-993.85, 55.5, 143.07),
-		briefingText = "Laporan darurat masuk dari Gedung A. Lampu koridor berkedip tidak wajar dan Ruang Rapat A-209 terkunci dari dalam. Pergi ke Gedung A menggunakan Motor Patroli di samping Pos Satpam.",
+		briefingText = "Laporan darurat masuk dari Gedung A! Lampu koridor berkedip dan sosok Anomali OwO berkeliaran di dalam gedung. Naik Motor Patroli di samping Pos Satpam, kumpulkan 1 Kunci & 3 Bukti, lalu segera kabur!",
 		evidences = {
 			{
 				id = "S5_GA_CATATAN",
@@ -111,12 +140,22 @@ local BUILDING_PLANS: { [BuildingTarget]: BuildingPlan } = {
 		entrancePos = MapWaypoints.GEDUNG_B_ENTRANCE,
 		entranceLookAt = Vector3.new(-1027.0, 39.5, -125.0),
 		motorParkPos = MapWaypoints.GEDUNG_B_MOTOR_PARK,
+		owoFallbackSpawnPos = Vector3.new(-1030.0, 41.0, -125.0),
+		bounds = {
+			minX = -1180,
+			maxX = -845,
+			minY = 18,
+			maxY = 115,
+			minZ = -296,
+			maxZ = 18,
+			barrierZ = 18,
+		},
 		keyId = "KEY_GB_102",
 		keyTitle = "Kunci B-102",
 		keyRoomHint = "Lounge Terbuka / Aula (Lt. 2)",
 		keyAnchorName = "GB_L2_AulaEntry",
 		keyFallbackPos = Vector3.new(-935.76, 58.5, -110.81),
-		briefingText = "Laporan darurat masuk dari Gedung B. Terdengar suara langkah dan gangguan lampu dari sekitar Atrium serta Lab Komp B-102. Pergi ke Gedung B menggunakan Motor Patroli di samping Pos Satpam.",
+		briefingText = "Laporan darurat masuk dari Gedung B! Terdengar suara langkah cepat Anomali OwO di sekitar Atrium & Lab B-102. Naik Motor Patroli di samping Pos Satpam, kumpulkan 1 Kunci & 3 Bukti, lalu segera kabur!",
 		evidences = {
 			{
 				id = "S5_GB_CATATAN",
@@ -155,6 +194,7 @@ local BUILDING_PLANS: { [BuildingTarget]: BuildingPlan } = {
 local cutsceneEvent: RemoteEvent? = nil
 local onBroadcastState: (() -> ())? = nil
 local onInvestigationFinished: ((string, number) -> ())? = nil
+local onPlayerCaughtByOwO: ((string) -> ())? = nil
 
 local isActive = false
 local isInBuilding = false
@@ -171,6 +211,224 @@ local runtimeFolder: Folder? = nil
 local externalMotorAttachments: { Instance } = {}
 local flickerThread: thread? = nil
 local currentlyDisabledLights: { Light } = {}
+
+-- OwO Template Cache & Chase State
+local owoTemplatesCached = false
+local owoTemplateFolder: Folder? = nil
+local owoTemplates: { [BuildingTarget]: Model? } = {
+	["Gedung A"] = nil,
+	["Gedung B"] = nil,
+}
+local owoOriginalSpawnPos: { [BuildingTarget]: Vector3? } = {
+	["Gedung A"] = nil,
+	["Gedung B"] = nil,
+}
+local activeOwOChaseConn: RBXScriptConnection? = nil
+local activeOwOPathThread: thread? = nil
+local activeOwOModel: Model? = nil
+
+local function isPositionInsideBounds(pos: Vector3, b: BuildingBounds): boolean
+	return pos.X >= b.minX
+		and pos.X <= b.maxX
+		and pos.Y >= b.minY
+		and pos.Y <= b.maxY
+		and pos.Z >= b.minZ
+		and pos.Z <= b.maxZ
+end
+
+local function clampPositionToBounds(pos: Vector3, b: BuildingBounds): Vector3
+	return Vector3.new(
+		math.clamp(pos.X, b.minX + 2, b.maxX - 2),
+		math.clamp(pos.Y, b.minY + 1, b.maxY - 2),
+		math.clamp(pos.Z, b.minZ + 2, b.maxZ - 2)
+	)
+end
+
+local function getModelWorldPos(m: Model): Vector3?
+	local hrp = m:FindFirstChild("HumanoidRootPart")
+	if hrp and hrp:IsA("BasePart") then
+		return hrp.Position
+	end
+	if m.PrimaryPart then
+		return m.PrimaryPart.Position
+	end
+	local ok, cf = pcall(function()
+		return m:GetPivot()
+	end)
+	if ok and cf then
+		return cf.Position
+	end
+	return nil
+end
+
+local function ensureOwOTemplatesCached()
+	if owoTemplatesCached then
+		return
+	end
+	owoTemplatesCached = true
+
+	local existingStore = ServerStorage:FindFirstChild("_ITK_OwOTemplates")
+	local storeFolder: Folder
+	if existingStore and existingStore:IsA("Folder") then
+		storeFolder = existingStore
+	else
+		if existingStore then
+			existingStore:Destroy()
+		end
+		local nf = Instance.new("Folder")
+		nf.Name = "_ITK_OwOTemplates"
+		nf.Parent = ServerStorage
+		storeFolder = nf
+	end
+	owoTemplateFolder = storeFolder
+
+	local foundModels: { Model } = {}
+	local function scanForOwO(root: Instance)
+		for _, desc in ipairs(root:GetDescendants()) do
+			if desc:IsA("Model") and not desc:IsDescendantOf(storeFolder) then
+				local low = string.lower(desc.Name)
+				if string.find(low, "owo", 1, true) or string.find(low, "wowo", 1, true) then
+					if desc:FindFirstChild("HumanoidRootPart") or desc:FindFirstChildOfClass("Humanoid") or desc:FindFirstChild("Head") then
+						table.insert(foundModels, desc)
+					end
+				end
+			end
+		end
+	end
+
+	scanForOwO(Workspace)
+	scanForOwO(ReplicatedStorage)
+	scanForOwO(ServerStorage)
+
+	local gedungAModel = EnvironmentService.FindBuildingModel("Gedung A")
+	local gedungBModel = EnvironmentService.FindBuildingModel("Gedung B")
+
+	local unassigned: { Model } = {}
+	for _, m in ipairs(foundModels) do
+		local low = string.lower(m.Name)
+		local pos = getModelWorldPos(m)
+		local target: BuildingTarget? = nil
+
+		if
+			string.find(low, "a_owo", 1, true)
+			or string.find(low, "owo_a", 1, true)
+			or string.find(low, "owoa", 1, true)
+			or (gedungAModel ~= nil and m:IsDescendantOf(gedungAModel))
+			or (pos ~= nil and isPositionInsideBounds(pos, BUILDING_PLANS["Gedung A"].bounds))
+		then
+			target = "Gedung A"
+		elseif
+			string.find(low, "b_owo", 1, true)
+			or string.find(low, "owo_b", 1, true)
+			or string.find(low, "owob", 1, true)
+			or (gedungBModel ~= nil and m:IsDescendantOf(gedungBModel))
+			or (pos ~= nil and isPositionInsideBounds(pos, BUILDING_PLANS["Gedung B"].bounds))
+		then
+			target = "Gedung B"
+		end
+
+		if target and owoTemplates[target] == nil then
+			if pos and isPositionInsideBounds(pos, BUILDING_PLANS[target].bounds) then
+				owoOriginalSpawnPos[target] = pos
+			end
+			m.Parent = storeFolder
+			owoTemplates[target] = m
+		else
+			table.insert(unassigned, m)
+		end
+	end
+
+	-- Assign sisa model OwO jika ada
+	for _, m in ipairs(unassigned) do
+		local pos = getModelWorldPos(m)
+		if owoTemplates["Gedung A"] == nil then
+			if pos and isPositionInsideBounds(pos, BUILDING_PLANS["Gedung A"].bounds) then
+				owoOriginalSpawnPos["Gedung A"] = pos
+			end
+			m.Parent = storeFolder
+			owoTemplates["Gedung A"] = m
+		elseif owoTemplates["Gedung B"] == nil then
+			if pos and isPositionInsideBounds(pos, BUILDING_PLANS["Gedung B"].bounds) then
+				owoOriginalSpawnPos["Gedung B"] = pos
+			end
+			m.Parent = storeFolder
+			owoTemplates["Gedung B"] = m
+		else
+			m.Parent = storeFolder
+		end
+	end
+
+	-- Jika hanya 1 model OwO yang ditemukan di Workspace (misal A_OwO saja), klon untuk gedung lainnya!
+	if owoTemplates["Gedung A"] ~= nil and owoTemplates["Gedung B"] == nil then
+		local cloneB = (owoTemplates["Gedung A"] :: Model):Clone()
+		cloneB.Name = "B_OwO"
+		cloneB.Parent = storeFolder
+		owoTemplates["Gedung B"] = cloneB
+	elseif owoTemplates["Gedung B"] ~= nil and owoTemplates["Gedung A"] == nil then
+		local cloneA = (owoTemplates["Gedung B"] :: Model):Clone()
+		cloneA.Name = "A_OwO"
+		cloneA.Parent = storeFolder
+		owoTemplates["Gedung A"] = cloneA
+	end
+end
+
+local function buildFallbackOwOModel(name: string): Model
+	local m = Instance.new("Model")
+	m.Name = name
+	local hrp = Instance.new("Part")
+	hrp.Name = "HumanoidRootPart"
+	hrp.Size = Vector3.new(2, 2, 1)
+	hrp.Transparency = 1
+	hrp.Anchored = true
+	hrp.CanCollide = false
+	hrp.Parent = m
+
+	local torso = Instance.new("Part")
+	torso.Name = "Torso"
+	torso.Size = Vector3.new(2, 2, 1)
+	torso.Color = Color3.fromRGB(30, 30, 35)
+	torso.CanCollide = false
+	torso.Parent = m
+
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1.5, 1.5, 1.5)
+	head.Color = Color3.fromRGB(235, 200, 170)
+	head.CanCollide = false
+	head.Parent = m
+
+	local w1 = Instance.new("Weld")
+	w1.Part0 = hrp
+	w1.Part1 = torso
+	w1.Parent = hrp
+
+	local w2 = Instance.new("Weld")
+	w2.Part0 = torso
+	w2.Part1 = head
+	w2.C0 = CFrame.new(0, 1.7, 0)
+	w2.Parent = torso
+
+	m.PrimaryPart = hrp
+	return m
+end
+
+local function stopOwOChase()
+	if activeOwOChaseConn then
+		activeOwOChaseConn:Disconnect()
+		activeOwOChaseConn = nil
+	end
+	if activeOwOPathThread then
+		local t = activeOwOPathThread
+		activeOwOPathThread = nil
+		if t ~= coroutine.running() then
+			pcall(task.cancel, t)
+		end
+	end
+	if activeOwOModel and activeOwOModel.Parent then
+		activeOwOModel:Destroy()
+	end
+	activeOwOModel = nil
+end
 
 local function pushJournalEntry(entryText: string)
 	for _, existing in ipairs(journalEntries) do
@@ -309,7 +567,6 @@ local function findPosMotorcycleModel(): Model?
 	return nil
 end
 
--- Fallback bentuk motor sederhana jika dijalankan di map kosong tanpa Motor Supri
 local function buildFallbackMotorcycleModel(parent: Instance, targetPos: Vector3): Model
 	local m = Instance.new("Model")
 	m.Name = "MotorPatroliFallback"
@@ -391,7 +648,7 @@ local function attachMotorMarkersAndPrompt(
 
 	local bb = Instance.new("BillboardGui")
 	bb.Name = "Shift5MotorBillboard"
-	bb.Size = UDim2.new(0, 210, 0, 52)
+	bb.Size = UDim2.new(0, 220, 0, 52)
 	bb.StudsOffset = Vector3.new(0, 3.6, 0)
 	bb.AlwaysOnTop = true
 	bb.MaxDistance = 95
@@ -412,7 +669,7 @@ local function attachMotorMarkersAndPrompt(
 	prompt.ActionText = actionText
 	prompt.ObjectText = objectText
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
-	prompt.HoldDuration = 0.6
+	prompt.HoldDuration = 0.5
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = resolvedAttach
@@ -426,7 +683,20 @@ local function attachMotorMarkersAndPrompt(
 	return prompt
 end
 
--- Membuat prop 3D barang bukti / kunci yang autentik di dalam ruangan gedung (bukan kubus neon besar)
+-- Dinding pembatas transparan agar pemain & Anomali OwO tidak bisa keluar menuju gedung lainnya
+local function spawnBuildingIsolationBarrier(folder: Folder, plan: BuildingPlan)
+	local b = plan.bounds
+	local wall = Instance.new("Part")
+	wall.Name = "Shift5BuildingDividerWall"
+	wall.Size = Vector3.new(600, 160, 4)
+	wall.Position = Vector3.new((b.minX + b.maxX) * 0.5, (b.minY + b.maxY) * 0.5, b.barrierZ)
+	wall.Anchored = true
+	wall.CanCollide = true
+	wall.Transparency = 1
+	wall.Parent = folder
+end
+
+-- Prop 3D barang bukti / kunci HANYA di gedung yang terpilih
 local function createInvestigationProp(
 	parent: Instance,
 	name: string,
@@ -455,7 +725,6 @@ local function createInvestigationProp(
 		return p
 	end
 
-	-- Alas meja / map dokumen kecil agar terlihat jelas di atas lantai atau meja ruangan
 	local pad = addPart("PadBase", Vector3.new(2.2, 0.12, 1.8), CFrame.new(0, 0.06, 0), Color3.fromRGB(36, 44, 54), Enum.Material.WoodPlanks, nil)
 	local accentColor = Color3.fromRGB(229, 185, 82)
 
@@ -515,7 +784,7 @@ local function createInvestigationProp(
 	prompt.ActionText = actionText
 	prompt.ObjectText = objectText
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
-	prompt.HoldDuration = 0.45
+	prompt.HoldDuration = 0.4
 	prompt.MaxActivationDistance = 10
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = pad
@@ -539,11 +808,394 @@ local function teleportAllPlayers(targetPos: Vector3, lookAtPos: Vector3?)
 	end
 end
 
+-- =========================================================================
+-- ANOMALI OwO CHASE AI (Anti-Stuck, Lebih Cepat dari Pemain, Isolasi 1 Gedung)
+-- =========================================================================
+local function safeLookAtFlat(pos: Vector3, target: Vector3, fallbackDir: Vector3): CFrame
+	local flatDiff = Vector3.new(target.X - pos.X, 0, target.Z - pos.Z)
+	local dir = if flatDiff.Magnitude > 0.01 then flatDiff.Unit else fallbackDir
+	if dir.Magnitude < 0.01 then
+		dir = Vector3.new(0, 0, -1)
+	end
+	return CFrame.lookAt(pos, pos + dir)
+end
+
+local function findMotor6D(parent: Instance?, name: string): Motor6D?
+	if not parent then
+		return nil
+	end
+	local c = parent:FindFirstChild(name)
+	if c and c:IsA("Motor6D") then
+		return c
+	end
+	return nil
+end
+
+local function startOwOChase(plan: BuildingPlan, myToken: number)
+	stopOwOChase()
+	ensureOwOTemplatesCached()
+
+	local folder = runtimeFolder
+	if not folder then
+		return
+	end
+
+	local template = owoTemplates[plan.building]
+	local owoModel: Model = if template then template:Clone() else buildFallbackOwOModel("OwO_" .. plan.building)
+	owoModel.Name = if plan.building == "Gedung A" then "A_OwO_Active" else "B_OwO_Active"
+
+	local hrpInst = owoModel:FindFirstChild("HumanoidRootPart")
+	local hrp: BasePart? = if hrpInst and hrpInst:IsA("BasePart")
+		then hrpInst
+		else (owoModel.PrimaryPart or owoModel:FindFirstChildWhichIsA("BasePart"))
+	if not hrp then
+		owoModel:Destroy()
+		return
+	end
+	owoModel.PrimaryPart = hrp
+
+	-- Matikan semua kolisi & kunci HRP secara kinematik -> 100% TIDAK MUNGKIN nyangkut di meja/kursi/pintu/tangga!
+	for _, desc in ipairs(owoModel:GetDescendants()) do
+		if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ProximityPrompt") then
+			desc:Destroy()
+		elseif desc:IsA("BasePart") then
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.Massless = (desc ~= hrp)
+			desc.Anchored = (desc == hrp)
+		end
+	end
+
+	local hum = owoModel:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.PlatformStand = true
+		hum.DisplayName = "Anomali OwO"
+		hum.NameDisplayDistance = 30
+		hum.HealthDisplayDistance = 0
+	end
+
+	-- Highlight merah tipis agar pemain dapat melihat ancaman OwO di lorong gelap
+	local oldHl = owoModel:FindFirstChild("OwOThreatHighlight")
+	if oldHl then
+		oldHl:Destroy()
+	end
+	local owoHl = Instance.new("Highlight")
+	owoHl.Name = "OwOThreatHighlight"
+	owoHl.FillColor = Color3.fromRGB(190, 20, 24)
+	owoHl.OutlineColor = Color3.fromRGB(255, 55, 55)
+	owoHl.FillTransparency = 0.78
+	owoHl.OutlineTransparency = 0.15
+	owoHl.Adornee = owoModel
+	owoHl.Parent = owoModel
+
+	-- Tentukan posisi spawn OwO di dalam gedung terpilih (cukup jauh dari pintu masuk agar adil)
+	local spawnBase = plan.owoFallbackSpawnPos
+	local origPos = owoOriginalSpawnPos[plan.building]
+	if origPos and isPositionInsideBounds(origPos, plan.bounds) then
+		local distFromEntrance = (origPos - plan.entrancePos).Magnitude
+		if distFromEntrance >= 35 then
+			spawnBase = origPos
+		end
+	end
+	spawnBase = clampPositionToBounds(spawnBase, plan.bounds)
+	local spawnSurfaceY = raycastSurfaceY(spawnBase, { owoModel })
+	local owoPos = Vector3.new(spawnBase.X, spawnSurfaceY + 3.0, spawnBase.Z)
+	hrp.CFrame = safeLookAtFlat(owoPos, plan.entrancePos, Vector3.new(0, 0, -1))
+	owoModel.Parent = folder
+	activeOwOModel = owoModel
+
+	-- Ambil sendi R6 untuk animasi lari agresif
+	local torso = owoModel:FindFirstChild("Torso")
+	local rightHip = findMotor6D(torso, "Right Hip")
+	local leftHip = findMotor6D(torso, "Left Hip")
+	local rightShoulder = findMotor6D(torso, "Right Shoulder")
+	local leftShoulder = findMotor6D(torso, "Left Shoulder")
+	local neck = findMotor6D(torso, "Neck")
+
+	local origRightHipC0 = if rightHip then rightHip.C0 else CFrame.identity
+	local origLeftHipC0 = if leftHip then leftHip.C0 else CFrame.identity
+	local origRightShoulderC0 = if rightShoulder then rightShoulder.C0 else CFrame.identity
+	local origLeftShoulderC0 = if leftShoulder then leftShoulder.C0 else CFrame.identity
+	local origNeckC0 = if neck then neck.C0 else CFrame.identity
+
+	local owoCfg = GameConfig.SHIFT5_OWO
+	local chaseSpeed = if owoCfg then owoCfg.CHASE_SPEED else 18.8
+	local catchDist = if owoCfg then owoCfg.CATCH_DISTANCE else 3.6
+	local catchMaxY = if owoCfg then owoCfg.CATCH_MAX_Y_DIFF else 4.8
+	local graceSec = if owoCfg then owoCfg.START_GRACE_SECONDS else 2.0
+	local caughtDelay = if owoCfg then owoCfg.CAUGHT_TO_GAMEOVER_DELAY else 2.4
+
+	-- Mulai musik "Memory of Me" + Soundboard acak di client!
+	if cutsceneEvent then
+		cutsceneEvent:FireAllClients(RemoteNames.CUTSCENE.SHIFT5_CHASE_START, {
+			building = plan.building,
+			npcModel = owoModel,
+		})
+	end
+
+	local chaseStartAt = os.clock() + graceSec
+	local caughtTriggered = false
+	local runDist = 0
+	local lastLookDir = Vector3.new(0, 0, -1)
+
+	-- Breadcrumb trail pemain + PathfindingService waypoints
+	local breadcrumbs: { Vector3 } = {}
+	local activeWaypoints: { Vector3 } = {}
+	local activeWaypointIdx = 1
+	local lastPathSuccessAt = 0
+	local lastBreadcrumbAt = 0
+
+	local function getTargetPlayerInBuilding(): (Player?, BasePart?)
+		local bestPlr: Player? = nil
+		local bestHrp: BasePart? = nil
+		local bestDist = math.huge
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local char = plr.Character
+			local pHum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+			local pHrpInst = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			local pHrp = if pHrpInst and pHrpInst:IsA("BasePart") then pHrpInst else nil
+			if pHrp and (not pHum or pHum.Health > 0) then
+				local d = (pHrp.Position - owoPos).Magnitude
+				if d < bestDist then
+					bestDist = d
+					bestPlr = plr
+					bestHrp = pHrp
+				end
+			end
+		end
+		return bestPlr, bestHrp
+	end
+
+	-- Worker Pathfinding Async (tidak memblokir frame Heartbeat)
+	activeOwOPathThread = task.spawn(function()
+		while isActive and isInBuilding and myToken == sessionToken and not caughtTriggered do
+			task.wait(0.45)
+			if not (isActive and isInBuilding and myToken == sessionToken) or caughtTriggered then
+				break
+			end
+			if os.clock() < chaseStartAt then
+				continue
+			end
+			local _, targetHrp = getTargetPlayerInBuilding()
+			if targetHrp and targetHrp.Parent then
+				local targetPos = clampPositionToBounds(targetHrp.Position, plan.bounds)
+				local path = PathfindingService:CreatePath({
+					AgentRadius = 1.5,
+					AgentHeight = 5.0,
+					AgentCanJump = true,
+					AgentCanClimb = false,
+					WaypointSpacing = 4.0,
+				})
+				local ok = pcall(function()
+					path:ComputeAsync(owoPos, targetPos)
+				end)
+				if ok and path.Status == Enum.PathStatus.Success then
+					local rawWps = path:GetWaypoints()
+					if #rawWps >= 2 then
+						local nextList: { Vector3 } = {}
+						for i = 2, #rawWps do
+							local wpPos = rawWps[i].Position + Vector3.new(0, 3.0, 0)
+							table.insert(nextList, clampPositionToBounds(wpPos, plan.bounds))
+						end
+						activeWaypoints = nextList
+						activeWaypointIdx = 1
+						lastPathSuccessAt = os.clock()
+					end
+				end
+			end
+		end
+	end)
+
+	-- Loop pengejaran per-frame + penjaga batas gedung + cek tertangkap
+	activeOwOChaseConn = RunService.Heartbeat:Connect(function(rawDt: number)
+		if
+			caughtTriggered
+			or not isActive
+			or not isInBuilding
+			or myToken ~= sessionToken
+			or not owoModel.Parent
+			or not hrp.Parent
+		then
+			if activeOwOChaseConn then
+				activeOwOChaseConn:Disconnect()
+				activeOwOChaseConn = nil
+			end
+			return
+		end
+
+		local dt = math.min(rawDt, 0.08)
+		local now = os.clock()
+
+		-- 1. Pastikan pemain tetap berada di dalam area gedung terpilih (tidak bisa kabur ke gedung lain)
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local char = plr.Character
+			local pHrpInst = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			if pHrpInst and pHrpInst:IsA("BasePart") then
+				if not isPositionInsideBounds(pHrpInst.Position, plan.bounds) then
+					local safeY = raycastSurfaceY(plan.entrancePos, { owoModel })
+					pHrpInst.CFrame = CFrame.new(plan.entrancePos.X, safeY + 3.4, plan.entrancePos.Z)
+					latestNote = "Tetap berada di dalam area " .. plan.building .. "! Kumpulkan 3 bukti lalu kembali ke Motor Patroli!"
+					sendHudUpdate(false)
+				end
+			end
+		end
+
+		-- Jeda singkat di awal agar pemain siap
+		if now < chaseStartAt then
+			return
+		end
+
+		local _, targetHrp = getTargetPlayerInBuilding()
+		if not targetHrp then
+			return
+		end
+
+		local targetPlayerPos = clampPositionToBounds(targetHrp.Position, plan.bounds)
+
+		-- 2. Rekam breadcrumb jalur pemain (dijamin melewati pintu & tangga secara akurat!)
+		if (now - lastBreadcrumbAt) >= 0.14 then
+			lastBreadcrumbAt = now
+			local lastBc = breadcrumbs[#breadcrumbs]
+			if not lastBc or (targetPlayerPos - lastBc).Magnitude >= 2.8 then
+				table.insert(breadcrumbs, targetPlayerPos)
+				if #breadcrumbs > 90 then
+					table.remove(breadcrumbs, 1)
+				end
+			end
+		end
+
+		-- Hapus breadcrumb yang sudah dilewati OwO
+		while #breadcrumbs > 0 and (breadcrumbs[1] - owoPos).Magnitude <= 4.5 do
+			table.remove(breadcrumbs, 1)
+		end
+
+		-- 3. Pilih titik tujuan terbaik (Layer 1: Pathfinding -> Layer 2: Breadcrumb -> Layer 3: Langsung ke pemain)
+		local goalPos = targetPlayerPos
+		local directFlatDist = Vector3.new(targetPlayerPos.X - owoPos.X, 0, targetPlayerPos.Z - owoPos.Z).Magnitude
+		local directDy = math.abs(targetPlayerPos.Y - owoPos.Y)
+
+		if directFlatDist <= 14 and directDy <= 4.0 then
+			-- Sangat dekat di lantai yang sama: langsung kejar pemain tanpa ragu
+			goalPos = targetPlayerPos
+		elseif (now - lastPathSuccessAt) <= 1.8 and activeWaypointIdx <= #activeWaypoints then
+			while activeWaypointIdx < #activeWaypoints and (activeWaypoints[activeWaypointIdx] - owoPos).Magnitude <= 3.5 do
+				activeWaypointIdx += 1
+			end
+			goalPos = activeWaypoints[activeWaypointIdx] or targetPlayerPos
+		elseif #breadcrumbs > 0 then
+			goalPos = breadcrumbs[1]
+		end
+
+		-- 4. Gerakkan OwO dengan kecepatan > pemain secara mulus & anti-nyangkut
+		local delta = goalPos - owoPos
+		local dist3D = delta.Magnitude
+		if dist3D > 0.05 then
+			local step = math.min(dist3D, chaseSpeed * dt)
+			local dir3D = delta / dist3D
+			local nextPos = owoPos + dir3D * step
+
+			-- Snap Y halus ke lantai saat di permukaan datar, tetap mulus saat naik/turun tangga
+			local floorY = raycastSurfaceY(Vector3.new(nextPos.X, nextPos.Y + 1.2, nextPos.Z), { owoModel })
+			local targetHrpY = floorY + 3.0
+			if math.abs(targetHrpY - nextPos.Y) <= 5.5 then
+				nextPos = Vector3.new(nextPos.X, nextPos.Y + (targetHrpY - nextPos.Y) * math.clamp(dt * 12, 0, 1), nextPos.Z)
+			end
+
+			owoPos = clampPositionToBounds(nextPos, plan.bounds)
+			runDist += step
+
+			local flatDir = Vector3.new(dir3D.X, 0, dir3D.Z)
+			if flatDir.Magnitude > 0.01 then
+				lastLookDir = flatDir.Unit
+			end
+		end
+
+		-- 5. Animasi lari agresif R6
+		local runPhase = runDist * 1.95
+		local legSwing = math.sin(runPhase) * math.rad(52)
+		local armSwing = math.rad(82) + math.sin(runPhase * 1.15) * math.rad(22)
+		local bodyBob = math.abs(math.cos(runPhase)) * 0.14
+
+		if rightHip then
+			rightHip.C0 = origRightHipC0 * CFrame.Angles(0, 0, legSwing)
+		end
+		if leftHip then
+			leftHip.C0 = origLeftHipC0 * CFrame.Angles(0, 0, legSwing)
+		end
+		if rightShoulder then
+			rightShoulder.C0 = origRightShoulderC0 * CFrame.Angles(0, 0, armSwing)
+		end
+		if leftShoulder then
+			leftShoulder.C0 = origLeftShoulderC0 * CFrame.Angles(0, 0, -armSwing)
+		end
+		if neck then
+			local tilt = math.sin(now * 14) * math.rad(10)
+			neck.C0 = origNeckC0 * CFrame.Angles(math.rad(-8), tilt, math.rad(14))
+		end
+
+		hrp.CFrame = safeLookAtFlat(
+			Vector3.new(owoPos.X, owoPos.Y + bodyBob, owoPos.Z),
+			owoPos + lastLookDir,
+			lastLookDir
+		)
+
+		-- 6. Cek apakah OwO berhasil menangkap pemain!
+		local pNow = targetHrp.Position
+		local catchFlatDist = Vector3.new(pNow.X - owoPos.X, 0, pNow.Z - owoPos.Z).Magnitude
+		local catchYDiff = math.abs(pNow.Y - owoPos.Y)
+		if catchFlatDist <= catchDist and catchYDiff <= catchMaxY then
+			caughtTriggered = true
+			if activeOwOChaseConn then
+				activeOwOChaseConn:Disconnect()
+				activeOwOChaseConn = nil
+			end
+			if activeOwOPathThread then
+				local t = activeOwOPathThread
+				activeOwOPathThread = nil
+				if t ~= coroutine.running() then
+					pcall(task.cancel, t)
+				end
+			end
+			stopFlickerLoop()
+
+			-- Posisikan wajah OwO tepat di depan pemain untuk cutscene tertangkap + audio "Sorry ye"
+			local frontDir = Vector3.new(targetHrp.CFrame.LookVector.X, 0, targetHrp.CFrame.LookVector.Z)
+			if frontDir.Magnitude < 0.01 then
+				frontDir = -lastLookDir
+			else
+				frontDir = frontDir.Unit
+			end
+			local caughtPos = pNow + frontDir * 2.2
+			hrp.CFrame = safeLookAtFlat(caughtPos, pNow, -frontDir)
+
+			if cutsceneEvent then
+				cutsceneEvent:FireAllClients(RemoteNames.CUTSCENE.SHIFT5_OWO_CAUGHT, {
+					npcModel = owoModel,
+					building = plan.building,
+					duration = caughtDelay,
+				})
+			end
+
+			task.delay(caughtDelay, function()
+				if myToken ~= sessionToken then
+					return
+				end
+				local caughtBuilding = plan.building
+				Shift5InvestigationService.Reset()
+				if onPlayerCaughtByOwO then
+					onPlayerCaughtByOwO(caughtBuilding)
+				end
+			end)
+		end
+	end)
+end
+
 local function startFlickerLoop(myToken: number, plan: BuildingPlan)
 	stopFlickerLoop()
 	flickerThread = task.spawn(function()
 		while isActive and isInBuilding and myToken == sessionToken do
-			task.wait(math.random(25, 35))
+			task.wait(math.random(24, 34))
 			if not (isActive and isInBuilding and myToken == sessionToken) then
 				break
 			end
@@ -580,7 +1232,7 @@ local function startFlickerLoop(myToken: number, plan: BuildingPlan)
 				break
 			end
 
-			latestNote = "Lampu koridor " .. plan.building .. " berkedip dan padam sesaat! Tetap tenang (-3% Sanity)."
+			latestNote = "Lampu koridor " .. plan.building .. " berkedip! Tetap lari dari Anomali OwO (-3% Sanity)."
 			sendHudUpdate(false)
 			if onBroadcastState then
 				onBroadcastState()
@@ -599,7 +1251,7 @@ local function startFlickerLoop(myToken: number, plan: BuildingPlan)
 			end
 			setLightsEnabled(false)
 
-			task.wait(3.65)
+			task.wait(3.2)
 			restoreFlickeredLights()
 		end
 	end)
@@ -633,9 +1285,9 @@ local function spawnParkedReturnMotor(folder: Folder, plan: BuildingPlan): Proxi
 
 	return attachMotorMarkersAndPrompt(
 		parkedMotor,
-		"Kembali ke Pos Satpam",
+		"Kabur & Kembali ke Lobby",
 		"Motor Patroli Satpam",
-		"MOTOR PATROLI — PULANG KE POS",
+		"MOTOR PATROLI — KABUR DARI GEDUNG",
 		false
 	)
 end
@@ -648,7 +1300,10 @@ local function spawnBuildingObjectives(plan: BuildingPlan, myToken: number)
 
 	local buildingModel = EnvironmentService.FindBuildingModel(plan.building)
 
-	-- 1. Kunci Ruangan di dalam gedung
+	-- 0. Pembatas gedung agar tidak bisa pindah ke gedung lain
+	spawnBuildingIsolationBarrier(folder, plan)
+
+	-- 1. Kunci Ruangan HANYA di dalam gedung terpilih
 	local keyPos = resolveObjectivePosition(buildingModel, plan.keyAnchorName, plan.keyFallbackPos)
 	local keyModel, keyPrompt = createInvestigationProp(
 		folder,
@@ -666,7 +1321,7 @@ local function spawnBuildingObjectives(plan: BuildingPlan, myToken: number)
 		hasKey = true
 		keyPrompt.Enabled = false
 		keyModel:Destroy()
-		latestNote = plan.keyTitle .. " ditemukan di " .. plan.keyRoomHint .. ". Ruang " .. plan.roomCode .. " kini bisa dibuka."
+		latestNote = plan.keyTitle .. " ditemukan di " .. plan.keyRoomHint .. ". Ruang " .. plan.roomCode .. " kini bisa dibuka!"
 		pushJournalEntry(plan.keyTitle .. " ditemukan (" .. plan.keyRoomHint .. ")")
 		InvestigationService.RecordFinding(player, plan.building, plan.keyTitle, latestNote)
 		sendHudUpdate(false)
@@ -675,7 +1330,7 @@ local function spawnBuildingObjectives(plan: BuildingPlan, myToken: number)
 		end
 	end)
 
-	-- 2. Tiga Barang Bukti di dalam ruangan gedung
+	-- 2. Tiga Barang Bukti HANYA di dalam gedung terpilih
 	for _, ev in ipairs(plan.evidences) do
 		local evPos = resolveObjectivePosition(buildingModel, ev.triggerAnchorName, ev.fallbackPos)
 		local evModel, evPrompt = createInvestigationProp(
@@ -723,7 +1378,7 @@ local function spawnBuildingObjectives(plan: BuildingPlan, myToken: number)
 			pushJournalEntry(ev.title .. " (" .. ev.roomHint .. ")")
 
 			if collectedCount >= #plan.evidences then
-				latestNote = "Seluruh bukti (3/3) berhasil diamankan! Segera kembali ke Motor Patroli di teras pintu masuk gedung!"
+				latestNote = "BUKTI 3/3 LENGKAP! Lari kembali ke Motor Patroli di pintu masuk SEKARANG!"
 				if cutsceneEvent then
 					cutsceneEvent:FireAllClients(RemoteNames.CUTSCENE.SHIFT5_FINAL_ALERT, {
 						building = plan.building,
@@ -739,7 +1394,7 @@ local function spawnBuildingObjectives(plan: BuildingPlan, myToken: number)
 		end)
 	end
 
-	-- 3. Klon Motor Supri yang terparkir di teras pintu masuk gedung untuk kembali ke Pos Satpam
+	-- 3. Motor Patroli di teras gedung terpilih untuk kabur -> Layar gelap -> Kembali ke Lobby
 	local returnMotorPrompt = spawnParkedReturnMotor(folder, plan)
 	returnMotorPrompt.Triggered:Connect(function(_player: Player)
 		if myToken ~= sessionToken or not isInBuilding then
@@ -747,7 +1402,7 @@ local function spawnBuildingObjectives(plan: BuildingPlan, myToken: number)
 		end
 		if collectedCount < #plan.evidences then
 			latestNote = string.format(
-				"Bukti belum lengkap (%d/%d). Kumpulkan seluruh 3 barang bukti di dalam %s sebelum kembali ke Pos Satpam!",
+				"Bukti belum lengkap (%d/%d). Kumpulkan seluruh 3 barang bukti di %s sebelum kabur!",
 				collectedCount,
 				#plan.evidences,
 				plan.building
@@ -756,29 +1411,34 @@ local function spawnBuildingObjectives(plan: BuildingPlan, myToken: number)
 			return
 		end
 
+		local escapedBuilding = plan.building
+		local escapedRoom = plan.roomCode
+		local finalCount = collectedCount
+
 		isInBuilding = false
 		isActive = false
+		sessionToken += 1
 		returnMotorPrompt.Enabled = false
+		stopOwOChase()
 		stopFlickerLoop()
-
-		teleportAllPlayers(MapWaypoints.LOKET_STAND, MapWaypoints.LOKET_LOOK_AT)
 		clearRuntimeObjects()
+		EnvironmentService.SetBuildingShift5Isolation(nil)
 		EnvironmentService.SetBuildingTriggerPromptsEnabled(true)
+		EnvironmentService.TeleportAllPlayersToPosSatpam()
 
-		local summaryLabel = "Ruang " .. plan.roomCode .. " (" .. plan.building .. ")"
 		if cutsceneEvent then
+			cutsceneEvent:FireAllClients(RemoteNames.CUTSCENE.SHIFT5_CHASE_STOP, {})
 			cutsceneEvent:FireAllClients(RemoteNames.CUTSCENE.SHIFT5_HUD_UPDATE, { active = false })
 			cutsceneEvent:FireAllClients(RemoteNames.CUTSCENE.SHIFT5_ENDING, {
-				building = plan.building,
-				roomCode = plan.roomCode,
-				collectedCount = collectedCount,
-				posCamPos = MapWaypoints.LOKET_STAND + Vector3.new(10, 4, -10),
-				posCamLookAt = MapWaypoints.LOKET_LOOK_AT,
+				building = escapedBuilding,
+				roomCode = escapedRoom,
+				collectedCount = finalCount,
+				returnToLobby = true,
 			})
 		end
 
 		if onInvestigationFinished then
-			onInvestigationFinished(summaryLabel, collectedCount)
+			onInvestigationFinished("Ruang " .. escapedRoom .. " (" .. escapedBuilding .. ")", finalCount)
 		end
 	end)
 end
@@ -786,11 +1446,14 @@ end
 function Shift5InvestigationService.Init(
 	cutsceneRemote: RemoteEvent?,
 	broadcastCallback: () -> (),
-	finishedCallback: (string, number) -> ()
+	finishedCallback: (string, number) -> (),
+	caughtByOwOCallback: ((string) -> ())?
 )
 	cutsceneEvent = cutsceneRemote
 	onBroadcastState = broadcastCallback
 	onInvestigationFinished = finishedCallback
+	onPlayerCaughtByOwO = caughtByOwOCallback
+	ensureOwOTemplatesCached()
 end
 
 function Shift5InvestigationService.IsActive(): boolean
@@ -815,22 +1478,27 @@ function Shift5InvestigationService.Reset()
 	collectedCount = 0
 	latestNote = ""
 	journalEntries = {}
+	stopOwOChase()
 	stopFlickerLoop()
 	clearRuntimeObjects()
+	EnvironmentService.SetBuildingShift5Isolation(nil)
 	EnvironmentService.SetBuildingTriggerPromptsEnabled(true)
 	if cutsceneEvent then
+		cutsceneEvent:FireAllClients(RemoteNames.CUTSCENE.SHIFT5_CHASE_STOP, {})
 		cutsceneEvent:FireAllClients(RemoteNames.CUTSCENE.SHIFT5_HUD_UPDATE, { active = false })
 	end
 end
 
 function Shift5InvestigationService.StartInvestigationPhase()
 	Shift5InvestigationService.Reset()
+	ensureOwOTemplatesCached()
 	InvestigationService.ResetEvidenceIds(ALL_SHIFT5_EVIDENCE_IDS)
 	EnvironmentService.SetBuildingTriggerPromptsEnabled(false)
 
 	sessionToken += 1
 	local myToken = sessionToken
 
+	-- Pilih HANYA 1 gedung (Gedung A atau Gedung B)
 	local chosen: BuildingTarget = if math.random(1, 2) == 1 then "Gedung A" else "Gedung B"
 	local plan = BUILDING_PLANS[chosen]
 	activePlan = plan
@@ -840,14 +1508,17 @@ function Shift5InvestigationService.StartInvestigationPhase()
 	journalEntries = {
 		"Laporan gangguan malam di " .. chosen,
 		"Target ruangan terkunci: Ruang " .. plan.roomCode,
+		"Waspada: Anomali OwO berkeliaran di dalam " .. chosen .. "!",
 	}
+
+	-- Pastikan gedung yang TIDAK terpilih tidak memiliki highlight / billboard / prompt apa pun!
+	EnvironmentService.SetBuildingShift5Isolation(chosen)
 
 	local folder = Instance.new("Folder")
 	folder.Name = "Shift5InvestigationRuntime"
 	folder.Parent = Workspace
 	runtimeFolder = folder
 
-	-- Gunakan model 3D 'Motor Supri' asli di samping Pos Satpam
 	local posMotor = findPosMotorcycleModel()
 	local motorPrompt: ProximityPrompt
 	if posMotor then
@@ -890,13 +1561,13 @@ function Shift5InvestigationService.StartInvestigationPhase()
 			teleportAllPlayers(plan.entrancePos, plan.entranceLookAt)
 			spawnBuildingObjectives(plan, myToken)
 			startFlickerLoop(myToken, plan)
-			latestNote = "Tiba di teras " .. chosen .. ". Masuk ke dalam gedung untuk mencari " .. plan.keyTitle .. " (" .. plan.keyRoomHint .. ") dan 3 barang bukti."
-			pushJournalEntry("Tiba di pintu masuk " .. chosen)
+			startOwOChase(plan, myToken)
+			latestNote = "⚠️ ANOMALI OwO MENGEJARMU DI " .. string.upper(chosen) .. "! Cari " .. plan.keyTitle .. " (" .. plan.keyRoomHint .. ") & 3 bukti lalu kabur ke Motor!"
+			pushJournalEntry("Tiba di " .. chosen .. " — Anomali OwO terdeteksi!")
 			sendHudUpdate(false)
 		end)
 	end)
 
-	-- Kirim openReportModal = true agar Jurnal/Laporan Penyelidikan muncul di TENGAH layar terlebih dahulu!
 	sendHudUpdate(true)
 end
 

@@ -14671,44 +14671,7 @@
             </Item>
           </Item>
         </Item>
-        <Item class="TextButton" referent="RBX0003CF">
-          <Properties>
-            <string name="Name">DevSkipShift5Btn</string>
-            <UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>0</YS><YO>14</YO></UDim2>
-            <UDim2 name="Size"><XS>0</XS><XO>186</XO><YS>0</YS><YO>32</YO></UDim2>
-            <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.168627</G><B>0.247059</B></Color3>
-            <float name="BackgroundTransparency">0</float>
-            <int name="BorderSizePixel">0</int>
-            <string name="Text">⚡ [TEST] Skip Shift 5</string>
-            <Color3 name="TextColor3"><R>0.984314</R><G>0.690196</G><B>0.231373</B></Color3>
-            <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
-            <float name="TextSize">13</float>
-            <bool name="AutoButtonColor">true</bool>
-            <bool name="Modal">false</bool>
-            <int name="ZIndex">7</int>
-            <bool name="Visible">true</bool>
-            <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
-            <token name="TextXAlignment">2</token>
-            <token name="TextYAlignment">1</token>
-            <bool name="TextWrapped">false</bool>
-            <token name="TextTruncate">0</token>
-          </Properties>
-          <Item class="UICorner" referent="RBX0003CD">
-            <Properties>
-              <string name="Name">UICorner</string>
-              <UDim name="CornerRadius"><S>0</S><O>6</O></UDim>
-            </Properties>
-          </Item>
-          <Item class="UIStroke" referent="RBX0003CE">
-            <Properties>
-              <string name="Name">UIStroke</string>
-              <Color3 name="Color"><R>0.984314</R><G>0.690196</G><B>0.231373</B></Color3>
-              <float name="Thickness">1.5</float>
-              <float name="Transparency">0.1</float>
-              <token name="ApplyStrokeMode">1</token>
-            </Properties>
-          </Item>
-        </Item>
+        
     </Item>
     <Item class="Frame" referent="RBX0003FA">
       <Properties>

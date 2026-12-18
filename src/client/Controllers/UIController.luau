@@ -11,7 +11,7 @@ local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
-
+local MarketplaceService = game:GetService("MarketplaceService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local CampusDatabase = require(Shared:WaitForChild("Config"):WaitForChild("CampusDatabase"))
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
@@ -23,27 +23,37 @@ local VisitorGenerator = require(Shared:WaitForChild("Utilities"):WaitForChild("
 
 local UIController = {}
 
-type ClientInventorySlot = {
+type ClientHotbarSlot = {
+	slot: number,
+	itemId: string?,
+	name: string?,
+	cooldownRemaining: number,
+}
+
+type ClientShopItem = {
 	slot: number,
 	id: string,
 	name: string,
 	icon: string,
 	price: number,
 	sanityRestore: number,
-	maxCarry: number,
 	description: string,
-	count: number,
+	ownedCount: number,
 	shopStock: number,
 	cooldownRemaining: number,
 }
 
 type ClientInventoryShop = {
 	coins: number,
+	maxSlots: number?,
+	filledSlots: number?,
+	equippedSlot: number?,
 	equippedItemId: string?,
 	feedbackMessage: string,
 	feedbackSeq: number?,
 	waterCooldownRemaining: number,
-	slots: { ClientInventorySlot },
+	hotbarSlots: { ClientHotbarSlot }?,
+	shopItems: { ClientShopItem }?,
 }
 
 type ClientChecklistItem = {
@@ -89,6 +99,7 @@ type ClientGameOverData = {
 	killerName: string?,
 	anomalyType: string?,
 	explanation: string?,
+	isOwOCaught: boolean?,
 }
 
 type ClientEvidenceRecord = {
@@ -130,6 +141,7 @@ type ClientState = {
 	blackoutRemainingSeconds: number,
 	isCctvGlitched: boolean,
 	lastPhoneResponse: string?,
+	campusData: VisitorGenerator.ShiftCampusData?,
 	inventoryShop: ClientInventoryShop?,
 	investigation: ClientInvestigationState?,
 }
@@ -227,10 +239,19 @@ type HotbarSlotUi = {
 	countLabel: TextLabel,
 	cooldownOverlay: Frame,
 	cooldownLabel: TextLabel,
+	itemIcons: { [string]: Frame },
 }
 local hotbarContainer: Frame = nil :: any
 local hotbarSlots: { [number]: HotbarSlotUi } = {}
 local emptyHotbarSlots: { Frame } = {}
+
+local lobbyFrame: Frame? = nil
+local lobbyStatsLabel: TextLabel? = nil
+local lobbyContinueBtn: TextButton? = nil
+local lobbyInfoCard: Frame? = nil
+local lobbyInfoTitle: TextLabel? = nil
+local lobbyInfoBody: TextLabel? = nil
+local lobbyInfoMode = ""
 
 local heldItemView: Frame = nil :: any
 local heldSpriteHolder: Frame = nil :: any
@@ -439,14 +460,28 @@ function UIController.CanUseHotbarSlot(slotIdx: number): boolean
 	if biteCutsceneActive or CameraController.IsCctvOpen() then
 		return false
 	end
-	local slots = latestState.inventoryShop.slots
+	local slots = latestState.inventoryShop.hotbarSlots
 	local slotData = if slots then slots[slotIdx] else nil
-	if not slotData or (slotData.count or 0) <= 0 then
+	if not slotData or not slotData.itemId or slotData.itemId == "" then
 		return false
 	end
 	local elapsedSinceSync = math.max(0, math.floor(os.clock() - lastStateSyncTime))
 	local liveCd = math.max(0, (slotData.cooldownRemaining or 0) - elapsedSinceSync)
 	return liveCd <= 0
+end
+
+function UIController.GetEquippedSlotIndex(): number?
+	local st = latestState
+	local invShop = if st then st.inventoryShop else nil
+	if not invShop then
+		return nil
+	end
+	local eqSlot = invShop.equippedSlot
+	local slots = invShop.hotbarSlots
+	if eqSlot and slots and slots[eqSlot] and slots[eqSlot].itemId then
+		return eqSlot
+	end
+	return nil
 end
 
 function UIController.GetEquippedItemId(): string?
@@ -455,16 +490,15 @@ function UIController.GetEquippedItemId(): string?
 	if not invShop then
 		return nil
 	end
+	local eqSlot = UIController.GetEquippedSlotIndex()
+	if eqSlot and invShop.hotbarSlots and invShop.hotbarSlots[eqSlot] then
+		return invShop.hotbarSlots[eqSlot].itemId
+	end
 	local eqId = invShop.equippedItemId
 	if not eqId or eqId == "" then
 		return nil
 	end
-	for _, s in ipairs(invShop.slots or {}) do
-		if s.id == eqId and (s.count or 0) > 0 then
-			return eqId
-		end
-	end
-	return nil
+	return eqId
 end
 
 local function playHeldEquipPopAnim()
@@ -492,28 +526,28 @@ function UIController.ToggleEquipSlot(slotIdx: number): boolean
 	if not latestState or not latestState.inventoryShop then
 		return false
 	end
-	if latestState.phase == "GameOver" or biteCutsceneActive or CameraController.IsCctvOpen() then
+	if latestState.phase == "GameOver" or latestState.phase == "Lobby" or biteCutsceneActive or CameraController.IsCctvOpen() then
 		return false
 	end
 	local invShop = latestState.inventoryShop
-	local slots = invShop.slots
+	local slots = invShop.hotbarSlots
 	local slotData = if slots then slots[slotIdx] else nil
-	if not slotData or (slotData.count or 0) <= 0 then
+	if not slotData or not slotData.itemId or slotData.itemId == "" then
 		return false
 	end
 
-	local targetId = slotData.id
-	local curEq = UIController.GetEquippedItemId()
-	local nextEq: string? = if curEq == targetId then nil else targetId
-	invShop.equippedItemId = nextEq
+	local curEqSlot = UIController.GetEquippedSlotIndex()
+	local nextSlot: number? = if curEqSlot == slotIdx then nil else slotIdx
+	invShop.equippedSlot = nextSlot
+	invShop.equippedItemId = if nextSlot then slotData.itemId else nil
 	AudioController.PlayKeypadBeepSound()
 	UIController.Refresh()
-	if nextEq ~= nil then
+	if nextSlot ~= nil then
 		playHeldEquipPopAnim()
 	end
 	if sendAction then
 		sendAction(RemoteNames.ACTIONS.EQUIP_ITEM, {
-			itemId = nextEq or "",
+			slotIndex = nextSlot or 0,
 		})
 	end
 	return true
@@ -539,6 +573,7 @@ function UIController.CanTriggerHeldItemFromWorldClick(): boolean
 		or (resultFrame ~= nil and resultFrame.Visible)
 		or (robuxConfirmFrame ~= nil and robuxConfirmFrame.Visible)
 		or (gameOverFrame ~= nil and gameOverFrame.Visible)
+		or (lobbyFrame ~= nil and lobbyFrame.Visible)
 	return not anyModalOpen
 end
 
@@ -546,8 +581,9 @@ function UIController.UseEquippedItem(): boolean
 	if isUsingHeldItemAnim then
 		return false
 	end
+	local eqSlot = UIController.GetEquippedSlotIndex()
 	local eqId = UIController.GetEquippedItemId()
-	if not eqId or not latestState or not latestState.inventoryShop then
+	if not eqSlot or not eqId or not latestState or not latestState.inventoryShop then
 		return false
 	end
 	if biteCutsceneActive or CameraController.IsCctvOpen() then
@@ -558,23 +594,16 @@ function UIController.UseEquippedItem(): boolean
 		return false
 	end
 
-	local slotIdx: number? = nil
-	local slotData: ClientInventorySlot? = nil
-	for idx, s in ipairs(latestState.inventoryShop.slots or {}) do
-		if s.id == eqId then
-			slotIdx = idx
-			slotData = s
-			break
-		end
-	end
-	if not slotIdx or not slotData or (slotData.count or 0) <= 0 then
+	local slots = latestState.inventoryShop.hotbarSlots
+	local slotData = if slots then slots[eqSlot] else nil
+	if not slotData or slotData.itemId ~= eqId then
 		return false
 	end
 
 	local elapsedSinceSync = math.max(0, math.floor(os.clock() - lastStateSyncTime))
 	local liveCd = math.max(0, (slotData.cooldownRemaining or 0) - elapsedSinceSync)
 	if liveCd > 0 then
-		showFeedbackToast(string.format("%s masih cooldown (%d detik lagi)!", slotData.name, liveCd), false)
+		showFeedbackToast(string.format("%s masih cooldown (%d detik lagi)!", tostring(slotData.name or eqId), liveCd), false)
 		return false
 	end
 
@@ -737,8 +766,10 @@ local function refreshLaptopContent()
 	}
 	local rawLines: { LaptopRecord } = {}
 
+	local db: any = if latestState and latestState.campusData then latestState.campusData else CampusDatabase
+
 	if activeComputerTab == 1 then
-		for _, r in ipairs(CampusDatabase.PenghuniAsrama) do
+		for _, r in ipairs(db.PenghuniAsrama or CampusDatabase.PenghuniAsrama) do
 			table.insert(rawLines, {
 				title = r.nama,
 				sub1 = "NIM: " .. r.nim .. "  ·  " .. r.prodi,
@@ -748,7 +779,7 @@ local function refreshLaptopContent()
 			})
 		end
 	elseif activeComputerTab == 2 then
-		for _, r in ipairs(CampusDatabase.PeminjamanRuangan) do
+		for _, r in ipairs(db.PeminjamanRuangan or CampusDatabase.PeminjamanRuangan) do
 			table.insert(rawLines, {
 				title = r.peminjam,
 				sub1 = "NIM: " .. r.nim .. "  ·  " .. r.prodi,
@@ -758,7 +789,7 @@ local function refreshLaptopContent()
 			})
 		end
 	elseif activeComputerTab == 3 then
-		for _, r in ipairs(CampusDatabase.JadwalKegiatan) do
+		for _, r in ipairs(db.JadwalKegiatan or CampusDatabase.JadwalKegiatan) do
 			table.insert(rawLines, {
 				title = r.organisasi,
 				sub1 = "PJ: " .. r.penanggungJawab .. " (NIM: " .. r.nim .. ")",
@@ -768,7 +799,7 @@ local function refreshLaptopContent()
 			})
 		end
 	elseif activeComputerTab == 4 then
-		for _, r in ipairs(CampusDatabase.DosenDanStaf) do
+		for _, r in ipairs(db.DosenDanStaf or CampusDatabase.DosenDanStaf) do
 			table.insert(rawLines, {
 				title = r.nama,
 				sub1 = "ID: " .. r.idStaf .. "  ·  " .. r.unit,
@@ -778,7 +809,7 @@ local function refreshLaptopContent()
 			})
 		end
 	else
-		for _, r in ipairs(CampusDatabase.PaketDanPerbaikan) do
+		for _, r in ipairs(db.PaketDanPerbaikan or CampusDatabase.PaketDanPerbaikan) do
 			local petName = r.petugas
 			table.insert(rawLines, {
 				title = petName,
@@ -857,40 +888,42 @@ local function refreshShopContent()
 
 	shopCoinsLabel.Text = tostring(invState.coins or 0)
 	local isPostShiftLobby = (st :: ClientState).phase == "Result"
+	local maxSlots = invState.maxSlots or GameConfig.INVENTORY_MAX_SLOTS
+	local filledSlots = invState.filledSlots or 0
+	local invFull = filledSlots >= maxSlots
 
-	for _, slotData in ipairs(invState.slots or {}) do
-		local card = shopItemCards[slotData.id]
+	for _, itemData in ipairs(invState.shopItems or {}) do
+		local card = shopItemCards[itemData.id]
 		if card then
-			local maxInWarung = if slotData.id == "Pentungan" then 1 else slotData.maxCarry
-			card.nameLabel.Text = slotData.name
-			card.stockLabel.Text = string.format("Stok: %d", slotData.shopStock or 0)
-			card.carryLabel.Text = string.format("Tas: %d/%d", slotData.count or 0, maxInWarung)
+			card.nameLabel.Text = itemData.name
+			card.stockLabel.Text = string.format("Stok: %d", itemData.shopStock or 0)
+			card.carryLabel.Text = string.format("Tas: %d/%d", filledSlots, maxSlots)
 
-			if slotData.id == "Pentungan" then
+			if itemData.id == "Pentungan" then
 				card.descLabel.Text = "Mengusir Anomali <font color='#FBB03B'>1x</font>"
 			else
-				card.descLabel.Text = string.format("Memulihkan <font color='#FBB03B'>+%d%%</font> Sanity", slotData.sanityRestore or 0)
+				card.descLabel.Text = string.format("Memulihkan <font color='#FBB03B'>+%d%%</font> Sanity", itemData.sanityRestore or 0)
 			end
 
 			local canBuy = isPostShiftLobby
-				and ((slotData.shopStock or 0) > 0)
-				and ((slotData.count or 0) < maxInWarung)
-				and ((invState.coins or 0) >= (slotData.price or 0))
+				and ((itemData.shopStock or 0) > 0)
+				and (not invFull)
+				and ((invState.coins or 0) >= (itemData.price or 0))
 
-			if (slotData.shopStock or 0) <= 0 then
+			if (itemData.shopStock or 0) <= 0 then
 				card.buyBtn.Text = "Habis"
 				card.buyBtn.BackgroundColor3 = COLOR_BTN_DISABLED
 				card.buyBtn.TextColor3 = COLOR_TEXT_MUTED
-			elseif (slotData.count or 0) >= maxInWarung then
-				card.buyBtn.Text = "Penuh"
+			elseif invFull then
+				card.buyBtn.Text = "Tas Penuh"
 				card.buyBtn.BackgroundColor3 = COLOR_BTN_DISABLED
 				card.buyBtn.TextColor3 = COLOR_TEXT_MUTED
 			elseif not isPostShiftLobby then
-				card.buyBtn.Text = string.format("%d Coins", slotData.price or 0)
+				card.buyBtn.Text = string.format("%d Coins", itemData.price or 0)
 				card.buyBtn.BackgroundColor3 = COLOR_BTN_DISABLED
 				card.buyBtn.TextColor3 = COLOR_TEXT_MUTED
 			else
-				card.buyBtn.Text = string.format("%d Coins", slotData.price or 0)
+				card.buyBtn.Text = string.format("%d Coins", itemData.price or 0)
 				card.buyBtn.BackgroundColor3 = if canBuy then COLOR_ICE_WHITE else COLOR_BTN_DISABLED
 				card.buyBtn.TextColor3 = if canBuy then COLOR_DARK_TEAL else COLOR_TEXT_MUTED
 			end
@@ -953,13 +986,34 @@ function UIController.Refresh()
 	local invState = latestState.inventoryShop
 	local coinsNow = if invState then invState.coins or 0 else 0
 	local cctvOpen = CameraController.IsCctvOpen()
+	local isLobby = (latestState.phase == "Lobby")
 	local isPostShiftLobby = (latestState.phase == "Result")
 	local isGameOver = (latestState.phase == "GameOver")
 	local hideModalsForChase = isAnomalyChasing or biteCutsceneActive
 
+	-- 0. Lobby Utama Game
+	if isLobby then
+		CameraController.StartLobbyCamera()
+	else
+		CameraController.StopLobbyCamera()
+	end
+	if lobbyFrame then
+		lobbyFrame.Visible = isLobby
+		if isLobby then
+			local rec = latestState.highestShiftRecord or 1
+			if lobbyStatsLabel then
+				lobbyStatsLabel.Text = string.format("Rekor Shift Tertinggi: Shift %d   ·   Coins: %d", rec, coinsNow)
+			end
+			if lobbyContinueBtn then
+				lobbyContinueBtn.Visible = rec > 1
+				lobbyContinueBtn.Text = string.format("↻  LANJUTKAN SHIFT %d", math.clamp(rec, 1, 5))
+			end
+		end
+	end
+
 	-- 1. HUD Visibilitas & Header Tengah Atas (tanpa Rekor/Bukti saat shift; tetap terlihat saat dikejar agar bisa pegang Pentungan)
 	if hudFrame then
-		hudFrame.Visible = (not cctvOpen) and (not biteCutsceneActive) and (not isGameOver)
+		hudFrame.Visible = (not isLobby) and (not cctvOpen) and (not biteCutsceneActive) and (not isGameOver)
 	end
 
 	shiftTitleLabel.Text = string.format("Shift %d", latestState.shiftNumber or 1)
@@ -1006,24 +1060,24 @@ function UIController.Refresh()
 		quirkSubMenuOpen = false
 	end
 
-	loketFrame.Visible = loketOpen and canOpenLoket and not cctvOpen and not hideModalsForChase
+	loketFrame.Visible = loketOpen and canOpenLoket and not isLobby and not cctvOpen and not hideModalsForChase
 	if quirkSubFrame then
 		quirkSubFrame.Visible = quirkSubMenuOpen and loketFrame.Visible
 	end
-	cardFrame.Visible = cardOpen and canOpenLoket and not cctvOpen and not hideModalsForChase
-	laptopFrame.Visible = laptopOpen and not cctvOpen and not hideModalsForChase
-	phoneFrame.Visible = phoneOpen and not cctvOpen and not hideModalsForChase
-	shopFrame.Visible = shopOpen and not cctvOpen and not hideModalsForChase and not isGameOver
-	cctvOverlay.Visible = cctvOpen
+	cardFrame.Visible = cardOpen and canOpenLoket and not isLobby and not cctvOpen and not hideModalsForChase
+	laptopFrame.Visible = laptopOpen and not isLobby and not cctvOpen and not hideModalsForChase
+	phoneFrame.Visible = phoneOpen and not isLobby and not cctvOpen and not hideModalsForChase
+	shopFrame.Visible = shopOpen and not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
+	cctvOverlay.Visible = cctvOpen and not isLobby
 
 	-- 3. Ikon Kanan Atas & Panel Ceklis Kertas
 	if checklistIconBtn then
-		checklistIconBtn.Visible = not cctvOpen and not hideModalsForChase and not isGameOver
+		checklistIconBtn.Visible = not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
 	end
 	if shopIconBtn then
-		shopIconBtn.Visible = not cctvOpen and not hideModalsForChase and not isGameOver
+		shopIconBtn.Visible = not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
 	end
-	checklistFrame.Visible = notesOpen and not cctvOpen and not hideModalsForChase and not isGameOver
+	checklistFrame.Visible = notesOpen and not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
 
 	if checklistFrame.Visible then
 		local noteSections: { string } = {}
@@ -1123,53 +1177,67 @@ function UIController.Refresh()
 		lowSanityVignette.Visible = (sanity < 30) and (latestState.phase == "Active")
 	end
 
-	-- 5. Tengah Bawah: Hotbar Inventory & Tampilan Pixel Item yang Dipegang di Tangan
+	-- 5. Tengah Bawah: Hotbar Inventory (6 Slot Non-Stacking) & Tampilan Item yang Dipegang di Tangan
+	local equippedSlotIdx = UIController.GetEquippedSlotIndex()
 	local equippedId = UIController.GetEquippedItemId()
 	local equippedLiveCd = 0
-	if invState and invState.slots then
+	if invState and invState.hotbarSlots and not isLobby then
 		local anyOwned = false
 		local elapsedSinceSync = math.max(0, math.floor(os.clock() - lastStateSyncTime))
 
-		for idx, slotData in ipairs(invState.slots) do
+		for idx = 1, GameConfig.INVENTORY_MAX_SLOTS do
+			local slotData = invState.hotbarSlots[idx]
 			local slotUi = hotbarSlots[idx]
 			if slotUi then
-				local owned = (slotData.count or 0) > 0
-				local isEquipped = owned and (equippedId == slotData.id)
-				slotUi.button.Visible = owned
+				local itemId = if slotData and slotData.itemId ~= "" then slotData.itemId else nil
+				local owned = (itemId ~= nil)
+				local isEquipped = owned and (equippedSlotIdx == idx)
 				if owned then
 					anyOwned = true
-					slotUi.countLabel.Text = "x" .. tostring(slotData.count)
-					slotUi.button.BackgroundColor3 = if isEquipped
-						then Color3.fromRGB(22, 80, 99)
-						else Color3.fromRGB(38, 42, 48)
-					slotUi.button.BackgroundTransparency = if isEquipped then 0.05 else 0.28
-					if slotUi.stroke then
-						slotUi.stroke.Color = if isEquipped then COLOR_ALERT_AMBER else Color3.fromRGB(95, 110, 120)
-						slotUi.stroke.Thickness = if isEquipped then 2.4 else 1.4
-						slotUi.stroke.Transparency = if isEquipped then 0.0 else 0.35
-					end
-					if slotUi.keyLabel then
-						slotUi.keyLabel.TextColor3 = if isEquipped
-							then COLOR_ALERT_AMBER
-							else Color3.fromRGB(168, 194, 204)
-					end
+				end
+				slotUi.button.Visible = true
+				slotUi.countLabel.Visible = owned
+				slotUi.countLabel.Text = if owned then "1" else ""
+				slotUi.button.BackgroundColor3 = if isEquipped
+					then Color3.fromRGB(22, 80, 99)
+					elseif owned then Color3.fromRGB(38, 42, 48)
+					else Color3.fromRGB(24, 30, 36)
+				slotUi.button.BackgroundTransparency = if isEquipped then 0.05 elseif owned then 0.25 else 0.55
 
-					local liveCd = math.max(0, (slotData.cooldownRemaining or 0) - elapsedSinceSync)
-					if isEquipped then
-						equippedLiveCd = liveCd
-					end
-					if liveCd > 0 then
-						slotUi.cooldownOverlay.Visible = true
-						slotUi.cooldownLabel.Text = tostring(liveCd) .. "s"
-					else
-						slotUi.cooldownOverlay.Visible = false
-					end
+				if slotUi.stroke then
+					slotUi.stroke.Color = if isEquipped
+						then COLOR_ALERT_AMBER
+						elseif owned then Color3.fromRGB(95, 110, 120)
+						else Color3.fromRGB(58, 72, 82)
+					slotUi.stroke.Thickness = if isEquipped then 2.4 else 1.4
+					slotUi.stroke.Transparency = if isEquipped then 0.0 elseif owned then 0.35 else 0.6
+				end
+				if slotUi.keyLabel then
+					slotUi.keyLabel.TextColor3 = if isEquipped
+						then COLOR_ALERT_AMBER
+						elseif owned then Color3.fromRGB(168, 194, 204)
+						else Color3.fromRGB(108, 124, 134)
+				end
+
+				for idKey, icFrame in pairs(slotUi.itemIcons) do
+					icFrame.Visible = (itemId ~= nil and idKey == itemId)
+				end
+
+				local liveCd = if owned and slotData then math.max(0, (slotData.cooldownRemaining or 0) - elapsedSinceSync) else 0
+				if isEquipped then
+					equippedLiveCd = liveCd
+				end
+				if owned and liveCd > 0 then
+					slotUi.cooldownOverlay.Visible = true
+					slotUi.cooldownLabel.Text = tostring(liveCd) .. "s"
+				else
+					slotUi.cooldownOverlay.Visible = false
 				end
 			end
 		end
 
 		for _, emptySlot in ipairs(emptyHotbarSlots) do
-			emptySlot.Visible = anyOwned
+			emptySlot.Visible = false
 		end
 		hotbarContainer.Visible = anyOwned and not cctvOpen and not biteCutsceneActive and not isGameOver
 	else
@@ -1321,7 +1389,8 @@ function UIController.Refresh()
 		gameOverFrame.Visible = false
 	end
 
-	local anyModalPanelOpen = loketFrame.Visible
+	local anyModalPanelOpen = isLobby
+		or loketFrame.Visible
 		or cardFrame.Visible
 		or checklistFrame.Visible
 		or laptopFrame.Visible
@@ -1337,6 +1406,7 @@ function UIController.Refresh()
 	-- Update tampilan pixel-art barang yang sedang dipegang di tangan kanan bawah
 	if heldItemView then
 		local showHeld = (equippedId ~= nil)
+			and (not isLobby)
 			and (not cctvOpen)
 			and (not biteCutsceneActive)
 			and (not isGameOver)
@@ -1358,6 +1428,10 @@ function UIController.Refresh()
 					useHeldItemBtn.TextColor3 = COLOR_TEXT_MUTED
 				elseif equippedId == "Pentungan" then
 					useHeldItemBtn.Text = if isTouchOnly then "Ayunkan [Ketuk]" else "Ayunkan [Klik / F]"
+					useHeldItemBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
+					useHeldItemBtn.TextColor3 = COLOR_ICE_WHITE
+				elseif equippedId == "AirPutih" then
+					useHeldItemBtn.Text = if isTouchOnly then "Minum Air [Ketuk]" else "Minum Air [Klik / F]"
 					useHeldItemBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
 					useHeldItemBtn.TextColor3 = COLOR_ICE_WHITE
 				else
@@ -1403,12 +1477,25 @@ function UIController.OnCutsceneEvent(cutsceneType: string, payload: any)
 		AudioController.PlayChaseAlertSound()
 		showFeedbackToast(
 			string.format(
-				"⚠️ BAHAYA! %s (%s) berbalik mengejarmu! Pegang [4] & ayunkan Pentungan!",
+				"⚠️ BAHAYA! %s (%s) berbalik mengejarmu! Pegang Pentungan [1-6] & klik/F untuk mengayunkan!",
 				tostring(payload.killerName or "Anomali"),
 				tostring(payload.anomalyType or "Anomali Agresif")
 			),
 			false
 		)
+	elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_OWO_CAUGHT then
+		isAnomalyChasing = false
+		biteCutsceneActive = true
+		UIController.CloseAllPanels()
+		if attackVignetteFrame then
+			attackVignetteFrame.Visible = true
+		end
+		local dur = tonumber(payload.duration) or 2.4
+		task.delay(dur, function()
+			if attackVignetteFrame then
+				attackVignetteFrame.Visible = false
+			end
+		end)
 	elseif cutsceneType == RemoteNames.CUTSCENE.CHASE_CAUGHT then
 		isAnomalyChasing = false
 		biteCutsceneActive = true
@@ -1439,9 +1526,6 @@ function UIController.OnCutsceneEvent(cutsceneType: string, payload: any)
 		UIController.Refresh()
 	elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_ENDING then
 		UIController.CloseAllPanels()
-		if screenGui then
-			screenGui.Enabled = false
-		end
 	end
 end
 
@@ -1456,7 +1540,7 @@ function UIController.TriggerJumpscare(data: any)
 		attackVignetteFrame.Visible = false
 	end
 
-	if data and (data.anomalyType == "Sanity Depleted (0%)" or data.anomalyType == "Waktu Perbaikan Habis") then
+	if data and not data.isOwOCaught and (data.anomalyType == "Sanity Depleted (0%)" or data.anomalyType == "Waktu Perbaikan Habis") then
 		AudioController.PlayBiteAttackSound()
 	end
 
@@ -1611,13 +1695,14 @@ function UIController.OnStateSync(newState: any)
 		setSelectedChoice(1)
 	end
 
-	if newState and (newState.phase == "WaitingForGate" or newState.phase == "Result") then
+	if newState and (newState.phase == "Lobby" or newState.phase == "WaitingForGate" or newState.phase == "Result") then
 		isAnomalyChasing = false
 		biteCutsceneActive = false
 		decisionPending = false
 		isCallingPhone = false
 		activeWiringSessionId = nil
 		AudioController.StopHorrorSounds()
+		AudioController.StopShift5ChaseAudio()
 		CameraController.StopAttackCutscene()
 		if attackVignetteFrame then
 			attackVignetteFrame.Visible = false
@@ -1721,13 +1806,11 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 		UIController.Refresh()
 	end)
 
-	local devSkipShift5Btn = hudFrame:WaitForChild("DevSkipShift5Btn") :: TextButton
-	devSkipShift5Btn.MouseButton1Click:Connect(function()
-		UIController.CloseAllPanels()
-		if sendAction then
-			sendAction(RemoteNames.ACTIONS.DEV_SKIP_SHIFT5, {})
-		end
-	end)
+	-- Hapus tombol dev skip Shift 5 pada versi rilis final
+	local oldDevSkipBtn = hudFrame:FindFirstChild("DevSkipShift5Btn")
+	if oldDevSkipBtn then
+		oldDevSkipBtn:Destroy()
+	end
 
 	local sanityAndCoins = hudFrame:WaitForChild("SanityAndCoins") :: Frame
 	local brainWidget = sanityAndCoins:WaitForChild("BrainSanityWidget") :: Frame
@@ -1746,32 +1829,168 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 		UIController.Refresh()
 	end)
 
-	-- Hotbar Inventory (Slot1..Slot4: klik untuk memegang/melepas item di tangan + EmptySlot5..7)
-	hotbarContainer = hudFrame:WaitForChild("HotbarContainer") :: Frame
-	for idx, _itemId in ipairs(GameConfig.ITEM_SLOT_ORDER) do
-		local slotBtn = hotbarContainer:WaitForChild("Slot" .. tostring(idx)) :: TextButton
-		local slotStroke = slotBtn:FindFirstChildOfClass("UIStroke")
-		local keyLbl = slotBtn:FindFirstChild("KeyLabel") :: TextLabel?
-		local countLbl = slotBtn:WaitForChild("CountLabel") :: TextLabel
-		local cdOverlay = slotBtn:WaitForChild("CooldownOverlay") :: Frame
-		local cdLbl = cdOverlay:WaitForChild("CooldownLabel") :: TextLabel
-		slotBtn.Visible = false
-		slotBtn.MouseButton1Click:Connect(function()
-			UIController.ToggleEquipSlot(idx)
-		end)
-		hotbarSlots[idx] = {
-			button = slotBtn,
-			stroke = slotStroke,
-			keyLabel = keyLbl,
-			countLabel = countLbl,
-			cooldownOverlay = cdOverlay,
-			cooldownLabel = cdLbl,
-		}
+	-- Helper pixel-art Botol Air Putih (sesuai gaya pixel-art Kopi/Teh/Mie/Pentungan)
+	local function createAirPutihPixelFrame(name: string, parent: Instance, scaleMult: number?): Frame
+		local container = Instance.new("Frame")
+		container.Name = name
+		container.Size = UDim2.new(1, 0, 1, 0)
+		container.BackgroundTransparency = 1
+		container.Parent = parent
+
+		local s = scaleMult or 1
+		local function px(x: number, y: number, w: number, h: number, col: Color3, z: number?)
+			local f = Instance.new("Frame")
+			f.BorderSizePixel = 0
+			f.BackgroundColor3 = col
+			f.Position = UDim2.new(0.5, math.floor((x - 16) * s), 0.5, math.floor((y - 16) * s))
+			f.Size = UDim2.new(0, math.max(1, math.floor(w * s)), 0, math.max(1, math.floor(h * s)))
+			f.ZIndex = z or 2
+			f.Parent = container
+		end
+
+		local outline = Color3.fromRGB(16, 34, 52)
+		local capBlue = Color3.fromRGB(42, 138, 224)
+		local capLight = Color3.fromRGB(110, 198, 255)
+		local glass = Color3.fromRGB(210, 240, 255)
+		local water = Color3.fromRGB(92, 188, 248)
+		local waterDeep = Color3.fromRGB(54, 148, 220)
+		local shine = Color3.fromRGB(246, 252, 255)
+		local labelBg = Color3.fromRGB(242, 248, 252)
+		local labelBand = Color3.fromRGB(36, 128, 212)
+
+		-- Outline botol
+		px(12, 3, 8, 4, outline, 1)
+		px(11, 7, 10, 3, outline, 1)
+		px(9, 10, 14, 19, outline, 1)
+		-- Tutup botol biru
+		px(13, 4, 6, 3, capBlue, 2)
+		px(13, 4, 2, 2, capLight, 3)
+		-- Leher botol
+		px(12, 7, 8, 3, glass, 2)
+		-- Badan botol & air
+		px(10, 11, 12, 17, glass, 2)
+		px(10, 14, 12, 14, water, 3)
+		px(10, 23, 12, 5, waterDeep, 4)
+		-- Label tengah
+		px(10, 16, 12, 5, labelBg, 5)
+		px(10, 18, 12, 2, labelBand, 6)
+		-- Kilau kaca
+		px(11, 11, 2, 14, shine, 7)
+
+		return container
 	end
+
+	-- Hotbar Inventory (6 Slot Non-Stacking: Slot1..Slot6)
+	hotbarContainer = hudFrame:WaitForChild("HotbarContainer") :: Frame
+	local baseSlotButtons: { [number]: TextButton } = {}
+	local iconTemplates: { [string]: Frame } = {}
+	local templateSourceMap = {
+		[1] = "Kopi",
+		[2] = "Teh",
+		[3] = "Mie",
+		[4] = "Pentungan",
+	}
+
+	for i = 1, 4 do
+		local sBtn = hotbarContainer:FindFirstChild("Slot" .. tostring(i))
+		if sBtn and sBtn:IsA("TextButton") then
+			baseSlotButtons[i] = sBtn
+			local origIcon = sBtn:FindFirstChild("IconContainer")
+			if origIcon and origIcon:IsA("Frame") then
+				local tmpl = origIcon:Clone()
+				tmpl.Name = "Template_" .. templateSourceMap[i]
+				tmpl.Visible = false
+				iconTemplates[templateSourceMap[i]] = tmpl
+				origIcon:Destroy()
+			end
+		end
+	end
+
+	-- Sembunyikan EmptySlot5..7 bawaan dan buat Slot5 & Slot6 dari klon Slot1
 	for eIdx = 5, 7 do
-		local emp = hotbarContainer:WaitForChild("EmptySlot" .. tostring(eIdx)) :: Frame
-		emp.Visible = false
-		table.insert(emptyHotbarSlots, emp)
+		local emp = hotbarContainer:FindFirstChild("EmptySlot" .. tostring(eIdx))
+		if emp and emp:IsA("Frame") then
+			emp.Visible = false
+			table.insert(emptyHotbarSlots, emp)
+		end
+	end
+
+	local slot1Proto = baseSlotButtons[1]
+	for i = 5, GameConfig.INVENTORY_MAX_SLOTS do
+		local existing = hotbarContainer:FindFirstChild("Slot" .. tostring(i))
+		if existing and existing:IsA("TextButton") then
+			baseSlotButtons[i] = existing
+		elseif slot1Proto then
+			local clonedSlot = slot1Proto:Clone()
+			clonedSlot.Name = "Slot" .. tostring(i)
+			clonedSlot.LayoutOrder = i
+			local clonedIcon = clonedSlot:FindFirstChild("IconContainer")
+			if clonedIcon then
+				clonedIcon:Destroy()
+			end
+			local kLbl = clonedSlot:FindFirstChild("KeyLabel")
+			if kLbl and kLbl:IsA("TextLabel") then
+				kLbl.Text = tostring(i)
+			end
+			clonedSlot.Parent = hotbarContainer
+			baseSlotButtons[i] = clonedSlot
+		end
+	end
+
+	local allItemKeys = { "AirPutih", "Teh", "Kopi", "Mie", "Pentungan" }
+	for idx = 1, GameConfig.INVENTORY_MAX_SLOTS do
+		local slotBtn = baseSlotButtons[idx]
+		if slotBtn then
+			slotBtn.LayoutOrder = idx
+			local slotStroke = slotBtn:FindFirstChildOfClass("UIStroke")
+			local keyLbl = slotBtn:FindFirstChild("KeyLabel") :: TextLabel?
+			if keyLbl then
+				keyLbl.Text = tostring(idx)
+			end
+			local countLbl = slotBtn:WaitForChild("CountLabel") :: TextLabel
+			local cdOverlay = slotBtn:WaitForChild("CooldownOverlay") :: Frame
+			local cdLbl = cdOverlay:WaitForChild("CooldownLabel") :: TextLabel
+
+			local oldDyn = slotBtn:FindFirstChild("DynamicIcons")
+			if oldDyn then
+				oldDyn:Destroy()
+			end
+			local dynHolder = Instance.new("Frame")
+			dynHolder.Name = "DynamicIcons"
+			dynHolder.Size = UDim2.new(1, 0, 1, 0)
+			dynHolder.BackgroundTransparency = 1
+			dynHolder.ZIndex = 2
+			dynHolder.Parent = slotBtn
+
+			local slotItemIcons: { [string]: Frame } = {}
+			for _, itemKey in ipairs(allItemKeys) do
+				if itemKey == "AirPutih" then
+					local waterFrame = createAirPutihPixelFrame("Icon_AirPutih", dynHolder, 1.35)
+					waterFrame.Visible = false
+					slotItemIcons["AirPutih"] = waterFrame
+				elseif iconTemplates[itemKey] then
+					local icClone = iconTemplates[itemKey]:Clone()
+					icClone.Name = "Icon_" .. itemKey
+					icClone.Visible = false
+					icClone.Parent = dynHolder
+					slotItemIcons[itemKey] = icClone
+				end
+			end
+
+			slotBtn.Visible = false
+			slotBtn.MouseButton1Click:Connect(function()
+				UIController.ToggleEquipSlot(idx)
+			end)
+			hotbarSlots[idx] = {
+				button = slotBtn,
+				stroke = slotStroke,
+				keyLabel = keyLbl,
+				countLabel = countLbl,
+				cooldownOverlay = cdOverlay,
+				cooldownLabel = cdLbl,
+				itemIcons = slotItemIcons,
+			}
+		end
 	end
 	hotbarContainer.Visible = false
 
@@ -1779,7 +1998,18 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	heldItemView = hudFrame:WaitForChild("HeldItemView") :: Frame
 	heldItemView.Visible = false
 	heldSpriteHolder = heldItemView:WaitForChild("SpriteHolder") :: Frame
+
+	local existingAirHeld = heldSpriteHolder:FindFirstChild("HeldSprite_AirPutih")
+	local airHeldFrame: Frame
+	if existingAirHeld and existingAirHeld:IsA("Frame") then
+		airHeldFrame = existingAirHeld
+	else
+		airHeldFrame = createAirPutihPixelFrame("HeldSprite_AirPutih", heldSpriteHolder, 5.2)
+		airHeldFrame.Visible = false
+	end
+
 	heldSprites = {
+		AirPutih = airHeldFrame,
 		Kopi = heldSpriteHolder:WaitForChild("HeldSprite_Kopi") :: Frame,
 		Teh = heldSpriteHolder:WaitForChild("HeldSprite_Teh") :: Frame,
 		Mie = heldSpriteHolder:WaitForChild("HeldSprite_Mie") :: Frame,
@@ -2143,33 +2373,62 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 		local card = coinsGrid:WaitForChild(packName) :: Frame
 		local bBtn = card:WaitForChild("BuyBtn") :: TextButton
 		bBtn.MouseButton1Click:Connect(function()
-			showFeedbackToast("Pembelian Coins via Robux belum aktif (Developer Product belum diatur).", false)
+			local pack = GameConfig.COIN_PACKS and GameConfig.COIN_PACKS[packName]
+			if pack and pack.productId > 0 then
+				MarketplaceService:PromptProductPurchase(localPlayer, pack.productId)
+			else
+				showFeedbackToast("Produk koin belum diatur.", false)
+			end
 		end)
 	end
 
 	local itemsSec = shopScroll:WaitForChild("ItemsSection") :: Frame
 	local itemsGrid = itemsSec:WaitForChild("ItemsGrid") :: Frame
 	shopItemCards = {}
-	for _, itemId in ipairs({ "Kopi", "Teh", "Mie", "Pentungan" }) do
-		local card = itemsGrid:WaitForChild("ItemCard_" .. itemId) :: Frame
-		local bBtn = card:WaitForChild("BuyBtn") :: TextButton
-		bBtn.MouseButton1Click:Connect(function()
-			if not latestState or latestState.phase ~= "Result" then
-				showFeedbackToast("Warung Malam hanya dapat dibeli setelah shift selesai!", false)
-				return
+
+	-- Pastikan kartu AirPutih tersedia di Warung Malam (klon dari ItemCard_Teh jika belum ada di XML)
+	local existingAirCard = itemsGrid:FindFirstChild("ItemCard_AirPutih")
+	if not existingAirCard then
+		local tehCardRef = itemsGrid:FindFirstChild("ItemCard_Teh")
+		if tehCardRef and tehCardRef:IsA("Frame") then
+			local airCard = tehCardRef:Clone()
+			airCard.Name = "ItemCard_AirPutih"
+			airCard.LayoutOrder = 0
+			local oldIconHolder = airCard:FindFirstChild("IconContainer") or airCard:FindFirstChild("IconBox")
+			if oldIconHolder and oldIconHolder:IsA("Frame") then
+				for _, ch in ipairs(oldIconHolder:GetChildren()) do
+					if not ch:IsA("UICorner") and not ch:IsA("UIStroke") then
+						ch:Destroy()
+					end
+				end
+				createAirPutihPixelFrame("AirPutihShopIcon", oldIconHolder, 1.8)
 			end
-			if sendAction then
-				sendAction(RemoteNames.ACTIONS.BUY_ITEM, { itemId = itemId })
-			end
-		end)
-		shopItemCards[itemId] = {
-			itemId = itemId,
-			nameLabel = card:WaitForChild("ItemNameLabel") :: TextLabel,
-			stockLabel = card:WaitForChild("StockLabel") :: TextLabel,
-			descLabel = card:WaitForChild("DescLabel") :: TextLabel,
-			carryLabel = card:WaitForChild("CarryLabel") :: TextLabel,
-			buyBtn = bBtn,
-		}
+			airCard.Parent = itemsGrid
+		end
+	end
+
+	for _, itemId in ipairs(GameConfig.SHOP_ITEM_ORDER) do
+		local cardInst = itemsGrid:FindFirstChild("ItemCard_" .. itemId)
+		if cardInst and cardInst:IsA("Frame") then
+			local bBtn = cardInst:WaitForChild("BuyBtn") :: TextButton
+			bBtn.MouseButton1Click:Connect(function()
+				if not latestState or latestState.phase ~= "Result" then
+					showFeedbackToast("Warung Malam hanya dapat dibeli setelah shift selesai!", false)
+					return
+				end
+				if sendAction then
+					sendAction(RemoteNames.ACTIONS.BUY_ITEM, { itemId = itemId })
+				end
+			end)
+			shopItemCards[itemId] = {
+				itemId = itemId,
+				nameLabel = cardInst:WaitForChild("ItemNameLabel") :: TextLabel,
+				stockLabel = cardInst:WaitForChild("StockLabel") :: TextLabel,
+				descLabel = cardInst:WaitForChild("DescLabel") :: TextLabel,
+				carryLabel = cardInst:WaitForChild("CarryLabel") :: TextLabel,
+				buyBtn = bBtn,
+			}
+		end
 	end
 
 	local upgSec = shopScroll:WaitForChild("UpgradesSection") :: Frame
@@ -2610,6 +2869,7 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	local retryBtn = gameOverCard:WaitForChild("RetryShiftBtn") :: TextButton
 	retryBtn.MouseButton1Click:Connect(function()
 		AudioController.StopHorrorSounds()
+		AudioController.StopShift5ChaseAudio()
 		gameOverFrame.Visible = false
 		if sendAction then
 			sendAction(RemoteNames.ACTIONS.RETRY_SHIFT, {})
@@ -2619,9 +2879,10 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	local backLobbyBtn = gameOverCard:WaitForChild("BackLobbyBtn") :: TextButton
 	backLobbyBtn.MouseButton1Click:Connect(function()
 		AudioController.StopHorrorSounds()
+		AudioController.StopShift5ChaseAudio()
 		gameOverFrame.Visible = false
 		if sendAction then
-			sendAction(RemoteNames.ACTIONS.RESTART_GAME, {})
+			sendAction(RemoteNames.ACTIONS.RETURN_TO_LOBBY, {})
 		end
 	end)
 
@@ -2694,6 +2955,326 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 		robuxConfirmFrame.Visible = false
 	end)
 
+	-- 14. Lobby Game Utama (ITK Anomalies — Siap Save & Publish)
+	local existingLobby = screenGui:FindFirstChild("LobbyPanel")
+	if existingLobby then
+		existingLobby:Destroy()
+	end
+
+	local lobbyOverlay = Instance.new("Frame")
+	lobbyOverlay.Name = "LobbyPanel"
+	lobbyOverlay.Size = UDim2.new(1, 0, 1, 0)
+	lobbyOverlay.BackgroundColor3 = Color3.fromRGB(4, 12, 18)
+	lobbyOverlay.BackgroundTransparency = 0.36
+	lobbyOverlay.BorderSizePixel = 0
+	lobbyOverlay.ZIndex = 40
+	lobbyOverlay.Visible = true
+	lobbyOverlay.Parent = screenGui
+	lobbyFrame = lobbyOverlay
+
+	-- Gradien halus sisi kiri agar teks tajam di atas kamera malam Pos Satpam
+	local lobbyGrad = Instance.new("UIGradient")
+	lobbyGrad.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromRGB(4, 14, 22)),
+		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(6, 18, 28)),
+		ColorSequenceKeypoint.new(1, Color3.fromRGB(4, 12, 18)),
+	})
+	lobbyGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.08),
+		NumberSequenceKeypoint.new(0.55, 0.32),
+		NumberSequenceKeypoint.new(1, 0.72),
+	})
+	lobbyGrad.Parent = lobbyOverlay
+
+	local lobbyCard = Instance.new("Frame")
+	lobbyCard.Name = "LobbyMenuCard"
+	lobbyCard.AnchorPoint = Vector2.new(0, 0.5)
+	lobbyCard.Position = UDim2.new(0, 64, 0.5, 0)
+	lobbyCard.Size = UDim2.new(0, 460, 0, 510)
+	lobbyCard.BackgroundColor3 = Color3.fromRGB(8, 24, 34)
+	lobbyCard.BackgroundTransparency = 0.12
+	lobbyCard.BorderSizePixel = 0
+	lobbyCard.ZIndex = 42
+	lobbyCard.Parent = lobbyOverlay
+	addCorner(lobbyCard, 14)
+	addStroke(lobbyCard, Color3.fromRGB(251, 176, 59), 1.6)
+
+	local badgeLbl = Instance.new("TextLabel")
+	badgeLbl.Size = UDim2.new(1, -56, 0, 22)
+	badgeLbl.Position = UDim2.new(0, 28, 0, 26)
+	badgeLbl.BackgroundTransparency = 1
+	badgeLbl.Text = "INSTITUT TEKNOLOGI KALIMANTAN  ·  POS SATPAM MALAM"
+	badgeLbl.TextColor3 = COLOR_ALERT_AMBER
+	badgeLbl.Font = Enum.Font.GothamBold
+	badgeLbl.TextSize = 11
+	badgeLbl.TextXAlignment = Enum.TextXAlignment.Left
+	badgeLbl.ZIndex = 43
+	badgeLbl.Parent = lobbyCard
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Size = UDim2.new(1, -56, 0, 52)
+	titleLbl.Position = UDim2.new(0, 28, 0, 52)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Text = "ITK ANOMALIES"
+	titleLbl.TextColor3 = COLOR_ICE_WHITE
+	titleLbl.Font = Enum.Font.GothamBlack
+	titleLbl.TextSize = 40
+	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	titleLbl.ZIndex = 43
+	titleLbl.Parent = lobbyCard
+
+	local accentLine = Instance.new("Frame")
+	accentLine.Size = UDim2.new(0, 110, 0, 3)
+	accentLine.Position = UDim2.new(0, 28, 0, 110)
+	accentLine.BackgroundColor3 = COLOR_ALERT_AMBER
+	accentLine.BorderSizePixel = 0
+	accentLine.ZIndex = 43
+	accentLine.Parent = lobbyCard
+	addCorner(accentLine, 2)
+
+	local subLbl = Instance.new("TextLabel")
+	subLbl.Size = UDim2.new(1, -56, 0, 48)
+	subLbl.Position = UDim2.new(0, 28, 0, 124)
+	subLbl.BackgroundTransparency = 1
+	subLbl.Text = "Periksa kartu identitas, cek data laptop & interkom asrama, tolak anomali, dan bertahan hingga pukul 06:00 WITA."
+	subLbl.TextColor3 = Color3.fromRGB(192, 214, 224)
+	subLbl.Font = Enum.Font.Gotham
+	subLbl.TextSize = 14
+	subLbl.TextWrapped = true
+	subLbl.TextXAlignment = Enum.TextXAlignment.Left
+	subLbl.TextYAlignment = Enum.TextYAlignment.Top
+	subLbl.ZIndex = 43
+	subLbl.Parent = lobbyCard
+
+	local statsPill = Instance.new("Frame")
+	statsPill.Size = UDim2.new(1, -56, 0, 34)
+	statsPill.Position = UDim2.new(0, 28, 0, 184)
+	statsPill.BackgroundColor3 = Color3.fromRGB(14, 42, 58)
+	statsPill.BorderSizePixel = 0
+	statsPill.ZIndex = 43
+	statsPill.Parent = lobbyCard
+	addCorner(statsPill, 8)
+	addStroke(statsPill, Color3.fromRGB(57, 98, 125), 1.2)
+
+	local statsText = Instance.new("TextLabel")
+	statsText.Size = UDim2.new(1, -20, 1, 0)
+	statsText.Position = UDim2.new(0, 10, 0, 0)
+	statsText.BackgroundTransparency = 1
+	statsText.Text = "Rekor Shift Tertinggi: Shift 1   ·   Coins: 0"
+	statsText.TextColor3 = COLOR_ICE_WHITE
+	statsText.Font = Enum.Font.GothamSemibold
+	statsText.TextSize = 13
+	statsText.TextXAlignment = Enum.TextXAlignment.Left
+	statsText.ZIndex = 44
+	statsText.Parent = statsPill
+	lobbyStatsLabel = statsText
+
+	local btnStack = Instance.new("Frame")
+	btnStack.Size = UDim2.new(1, -56, 0, 220)
+	btnStack.Position = UDim2.new(0, 28, 0, 236)
+	btnStack.BackgroundTransparency = 1
+	btnStack.ZIndex = 43
+	btnStack.Parent = lobbyCard
+
+	local btnList = Instance.new("UIListLayout")
+	btnList.Padding = UDim.new(0, 12)
+	btnList.SortOrder = Enum.SortOrder.LayoutOrder
+	btnList.Parent = btnStack
+
+	local playBtn = Instance.new("TextButton")
+	playBtn.Name = "PlayShiftBtn"
+	playBtn.LayoutOrder = 1
+	playBtn.Size = UDim2.new(1, 0, 0, 52)
+	playBtn.BackgroundColor3 = COLOR_ALERT_AMBER
+	playBtn.Text = "▶   MULAI JAGA (SHIFT 1)"
+	playBtn.TextColor3 = Color3.fromRGB(12, 24, 34)
+	playBtn.Font = Enum.Font.GothamBlack
+	playBtn.TextSize = 17
+	playBtn.AutoButtonColor = true
+	playBtn.ZIndex = 44
+	playBtn.Parent = btnStack
+	addCorner(playBtn, 10)
+
+	local continueBtn = Instance.new("TextButton")
+	continueBtn.Name = "ContinueShiftBtn"
+	continueBtn.LayoutOrder = 2
+	continueBtn.Size = UDim2.new(1, 0, 0, 46)
+	continueBtn.BackgroundColor3 = Color3.fromRGB(22, 80, 99)
+	continueBtn.Text = "↻   LANJUTKAN SHIFT 2"
+	continueBtn.TextColor3 = COLOR_ICE_WHITE
+	continueBtn.Font = Enum.Font.GothamBold
+	continueBtn.TextSize = 15
+	continueBtn.Visible = false
+	continueBtn.ZIndex = 44
+	continueBtn.Parent = btnStack
+	addCorner(continueBtn, 10)
+	addStroke(continueBtn, COLOR_ALERT_AMBER, 1.4)
+	lobbyContinueBtn = continueBtn
+
+	local infoRow = Instance.new("Frame")
+	infoRow.LayoutOrder = 3
+	infoRow.Size = UDim2.new(1, 0, 0, 42)
+	infoRow.BackgroundTransparency = 1
+	infoRow.ZIndex = 44
+	infoRow.Parent = btnStack
+
+	local guideBtn = Instance.new("TextButton")
+	guideBtn.Size = UDim2.new(0.48, 0, 1, 0)
+	guideBtn.Position = UDim2.new(0, 0, 0, 0)
+	guideBtn.BackgroundColor3 = Color3.fromRGB(16, 46, 62)
+	guideBtn.Text = "📖  CARA BERMAIN"
+	guideBtn.TextColor3 = COLOR_ICE_WHITE
+	guideBtn.Font = Enum.Font.GothamBold
+	guideBtn.TextSize = 13
+	guideBtn.ZIndex = 45
+	guideBtn.Parent = infoRow
+	addCorner(guideBtn, 8)
+	addStroke(guideBtn, Color3.fromRGB(64, 108, 130), 1.2)
+
+	local controlsBtn = Instance.new("TextButton")
+	controlsBtn.Size = UDim2.new(0.48, 0, 1, 0)
+	controlsBtn.Position = UDim2.new(0.52, 0, 0, 0)
+	controlsBtn.BackgroundColor3 = Color3.fromRGB(16, 46, 62)
+	controlsBtn.Text = "⌨  KONTROL"
+	controlsBtn.TextColor3 = COLOR_ICE_WHITE
+	controlsBtn.Font = Enum.Font.GothamBold
+	controlsBtn.TextSize = 13
+	controlsBtn.ZIndex = 45
+	controlsBtn.Parent = infoRow
+	addCorner(controlsBtn, 8)
+	addStroke(controlsBtn, Color3.fromRGB(64, 108, 130), 1.2)
+
+	local footerHint = Instance.new("TextLabel")
+	footerHint.Size = UDim2.new(1, -56, 0, 26)
+	footerHint.Position = UDim2.new(0, 28, 1, -36)
+	footerHint.BackgroundTransparency = 1
+	footerHint.Text = "Shift 1–5  ·  Investigasi Akhir Gedung A / B  ·  Gunakan Headset"
+	footerHint.TextColor3 = Color3.fromRGB(132, 162, 178)
+	footerHint.Font = Enum.Font.Gotham
+	footerHint.TextSize = 11
+	footerHint.TextXAlignment = Enum.TextXAlignment.Left
+	footerHint.ZIndex = 43
+	footerHint.Parent = lobbyCard
+
+	-- Kartu Info Samping (Cara Bermain / Kontrol)
+	local infoCard = Instance.new("Frame")
+	infoCard.Name = "LobbyInfoCard"
+	infoCard.AnchorPoint = Vector2.new(0, 0.5)
+	infoCard.Position = UDim2.new(0, 548, 0.5, 0)
+	infoCard.Size = UDim2.new(0, 420, 0, 400)
+	infoCard.BackgroundColor3 = Color3.fromRGB(8, 24, 34)
+	infoCard.BackgroundTransparency = 0.08
+	infoCard.BorderSizePixel = 0
+	infoCard.Visible = false
+	infoCard.ZIndex = 42
+	infoCard.Parent = lobbyOverlay
+	addCorner(infoCard, 14)
+	addStroke(infoCard, COLOR_ALERT_AMBER, 1.4)
+	lobbyInfoCard = infoCard
+
+	local infoTitle = Instance.new("TextLabel")
+	infoTitle.Size = UDim2.new(1, -68, 0, 32)
+	infoTitle.Position = UDim2.new(0, 24, 0, 20)
+	infoTitle.BackgroundTransparency = 1
+	infoTitle.Text = "CARA BERMAIN"
+	infoTitle.TextColor3 = COLOR_ALERT_AMBER
+	infoTitle.Font = Enum.Font.GothamBlack
+	infoTitle.TextSize = 18
+	infoTitle.TextXAlignment = Enum.TextXAlignment.Left
+	infoTitle.ZIndex = 43
+	infoTitle.Parent = infoCard
+	lobbyInfoTitle = infoTitle
+
+	local closeInfoBtn = Instance.new("TextButton")
+	closeInfoBtn.Size = UDim2.new(0, 30, 0, 30)
+	closeInfoBtn.Position = UDim2.new(1, -46, 0, 18)
+	closeInfoBtn.BackgroundColor3 = Color3.fromRGB(24, 56, 74)
+	closeInfoBtn.Text = "✕"
+	closeInfoBtn.TextColor3 = COLOR_ICE_WHITE
+	closeInfoBtn.Font = Enum.Font.GothamBold
+	closeInfoBtn.TextSize = 14
+	closeInfoBtn.ZIndex = 44
+	closeInfoBtn.Parent = infoCard
+	addCorner(closeInfoBtn, 6)
+
+	local infoBody = Instance.new("TextLabel")
+	infoBody.Size = UDim2.new(1, -48, 1, -76)
+	infoBody.Position = UDim2.new(0, 24, 0, 60)
+	infoBody.BackgroundTransparency = 1
+	infoBody.Text = ""
+	infoBody.TextColor3 = Color3.fromRGB(218, 232, 240)
+	infoBody.Font = Enum.Font.Gotham
+	infoBody.TextSize = 14
+	infoBody.TextWrapped = true
+	infoBody.TextXAlignment = Enum.TextXAlignment.Left
+	infoBody.TextYAlignment = Enum.TextYAlignment.Top
+	infoBody.ZIndex = 43
+	infoBody.Parent = infoCard
+	lobbyInfoBody = infoBody
+
+	local function toggleLobbyInfo(mode: string)
+		if lobbyInfoMode == mode and infoCard.Visible then
+			infoCard.Visible = false
+			lobbyInfoMode = ""
+			return
+		end
+		lobbyInfoMode = mode
+		infoCard.Visible = true
+		if mode == "Guide" then
+			infoTitle.Text = "📖  CARA BERMAIN"
+			infoBody.Text = "1. Buka Gerbang Utama ITK [Tahan E] untuk memulai shift malam.\n\n"
+				.. "2. Periksa setiap pengunjung di Loket: minta KTM/KTP, tanyakan keperluan, dan cocokkan dengan Laptop Data, Interkom Asrama, serta CCTV.\n\n"
+				.. "3. Tolak pengunjung yang janggal/anomali! Jika listrik padam, segera perbaiki 6 kabel di Gardu Listrik sebelum waktu habis.\n\n"
+				.. "4. Jaga Sanity! Ambil Air Putih gratis di Dispenser (masuk ke inventori -> pegang [1-6] -> klik untuk minum) atau belanja di Warung Malam selesai shift.\n\n"
+				.. "5. Di akhir Shift 5, naik Motor Patroli ke gedung darurat, kumpulkan 1 Kunci & 3 Bukti sambil menghindar dari kejaran Anomali OwO, lalu kabur ke Motor Patroli!"
+		else
+			infoTitle.Text = "⌨  KONTROL PERMAINAN"
+			infoBody.Text = "• [W A S D] — Bergerak & berlari\n\n"
+				.. "• [E] — Interaksi objek (Gerbang, Loket, Laptop, Interkom, CCTV, Dispenser, Gardu, Motor, Bukti)\n\n"
+				.. "• [1 – 6] — Pegang / simpan item dari Hotbar Inventori\n\n"
+				.. "• [Klik Kiri / F] — Gunakan item yang sedang dipegang (Minum Air / Kopi / Teh / Mie / Ayunkan Pentungan)\n\n"
+				.. "• [Panah Kiri / Kanan] — Ganti kamera CCTV\n\n"
+				.. "• [J] — Buka / tutup Jurnal Shift 5\n\n"
+				.. "• [Shift] — Kunci / bebaskan kursor mouse\n\n"
+				.. "• [Esc / Q] — Tutup panel UI aktif"
+		end
+	end
+
+	guideBtn.MouseButton1Click:Connect(function()
+		AudioController.PlayKeypadBeepSound()
+		toggleLobbyInfo("Guide")
+	end)
+	controlsBtn.MouseButton1Click:Connect(function()
+		AudioController.PlayKeypadBeepSound()
+		toggleLobbyInfo("Controls")
+	end)
+	closeInfoBtn.MouseButton1Click:Connect(function()
+		infoCard.Visible = false
+		lobbyInfoMode = ""
+	end)
+
+	playBtn.MouseButton1Click:Connect(function()
+		AudioController.PlayKeypadBeepSound()
+		infoCard.Visible = false
+		lobbyInfoMode = ""
+		if sendAction then
+			sendAction(RemoteNames.ACTIONS.START_GAME, {})
+		end
+	end)
+
+	continueBtn.MouseButton1Click:Connect(function()
+		AudioController.PlayKeypadBeepSound()
+		infoCard.Visible = false
+		lobbyInfoMode = ""
+		if sendAction then
+			sendAction(RemoteNames.ACTIONS.CONTINUE_SHIFT, {})
+		end
+	end)
+
+	-- Sembunyikan HUD sampai StateSync tiba (mulai langsung dengan tampilan Lobby & Kamera Lobby!)
+	hudFrame.Visible = false
+	CameraController.StartLobbyCamera()
+
 	-- Ticker 1 detik untuk hitung mundur cooldown item di Hotbar
 	task.spawn(function()
 		while screenGui and screenGui.Parent do
@@ -2702,7 +3283,7 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 			local invShop = if st then st.inventoryShop else nil
 			if hotbarContainer and hotbarContainer.Visible and invShop then
 				local hasActiveCd = false
-				for _, s in ipairs(invShop.slots or {}) do
+				for _, s in ipairs(invShop.hotbarSlots or {}) do
 					if (s.cooldownRemaining or 0) > 0 then
 						hasActiveCd = true
 						break

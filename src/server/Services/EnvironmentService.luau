@@ -14,6 +14,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local MapWaypoints = require(Shared:WaitForChild("Constants"):WaitForChild("MapWaypoints"))
 
 local EnvironmentService = {}
@@ -105,6 +106,13 @@ local savedBuildingCallbacks: {
 local boundTriggerParts: { [BasePart]: boolean } = {}
 local watchedTriggerContainers: { [Instance]: boolean } = {}
 local buildingWatcherConnected = false
+local playersMovementLocked = false
+
+type SavedShift5Visual = {
+	inst: Instance,
+	origEnabled: boolean,
+}
+local hiddenShift5Visuals: { SavedShift5Visual } = {}
 
 local function cleanFreeModelScripts()
 	Workspace:SetAttribute("runtime-object-defaults", true)
@@ -147,8 +155,8 @@ local function ensurePlayerCanMove(character: Model)
 			end
 		end
 		if hum then
-			hum.WalkSpeed = 16
-			hum.JumpPower = 50
+			hum.WalkSpeed = if playersMovementLocked then 0 else 16
+			hum.JumpPower = if playersMovementLocked then 0 else 50
 			hum.PlatformStand = false
 			hum.Sit = false
 		end
@@ -933,6 +941,82 @@ function EnvironmentService.SetBuildingTriggerPromptsEnabled(enabled: boolean)
 	end
 end
 
+-- Saat Shift 5 memilih 1 gedung (Gedung A atau Gedung B), matikan SEMUA highlight/billboard/prompt
+-- di gedung yang TIDAK terpilih agar tidak ada barang di gedung lain yang tersorot.
+function EnvironmentService.SetBuildingShift5Isolation(chosenBuilding: ("Gedung A" | "Gedung B")?)
+	for i = #hiddenShift5Visuals, 1, -1 do
+		local entry = hiddenShift5Visuals[i]
+		hiddenShift5Visuals[i] = nil
+		local inst = entry.inst
+		if inst and inst.Parent then
+			if inst:IsA("Highlight") then
+				inst.Enabled = entry.origEnabled
+			elseif inst:IsA("BillboardGui") then
+				inst.Enabled = entry.origEnabled
+			elseif inst:IsA("ProximityPrompt") then
+				inst.Enabled = entry.origEnabled
+			elseif inst:IsA("SelectionBox") then
+				inst.Visible = entry.origEnabled
+			end
+		end
+	end
+
+	if not chosenBuilding then
+		return
+	end
+
+	local otherBuilding: "Gedung A" | "Gedung B" = if chosenBuilding == "Gedung A" then "Gedung B" else "Gedung A"
+	local otherModel = EnvironmentService.FindBuildingModel(otherBuilding)
+	if otherModel then
+		for _, desc in ipairs(otherModel:GetDescendants()) do
+			if desc:IsA("Highlight") then
+				table.insert(hiddenShift5Visuals, { inst = desc, origEnabled = desc.Enabled })
+				desc.Enabled = false
+			elseif desc:IsA("BillboardGui") then
+				table.insert(hiddenShift5Visuals, { inst = desc, origEnabled = desc.Enabled })
+				desc.Enabled = false
+			elseif desc:IsA("ProximityPrompt") then
+				table.insert(hiddenShift5Visuals, { inst = desc, origEnabled = desc.Enabled })
+				desc.Enabled = false
+			elseif desc:IsA("SelectionBox") then
+				table.insert(hiddenShift5Visuals, { inst = desc, origEnabled = desc.Visible })
+				desc.Visible = false
+			end
+		end
+	end
+end
+
+function EnvironmentService.SetPlayersMovementLocked(locked: boolean)
+	playersMovementLocked = locked
+	for _, player in ipairs(Players:GetPlayers()) do
+		local char = player.Character
+		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		if hum then
+			hum.WalkSpeed = if locked then 0 else 16
+			hum.JumpPower = if locked then 0 else 50
+		end
+	end
+end
+
+function EnvironmentService.TeleportAllPlayersToPosSatpam()
+	local targetPos = MapWaypoints.LOKET_PROMPT_POS
+	local spawnLoc = Workspace:FindFirstChildOfClass("SpawnLocation")
+	if spawnLoc then
+		targetPos = spawnLoc.Position + Vector3.new(0, 3.5, 0)
+	else
+		targetPos = Vector3.new(MapWaypoints.LOKET_PROMPT_POS.X, MapWaypoints.LOKET_PROMPT_POS.Y + 2.5, MapWaypoints.LOKET_PROMPT_POS.Z)
+	end
+
+	local targetCf = CFrame.lookAt(targetPos, Vector3.new(MapWaypoints.GATE_PROMPT_POS.X, targetPos.Y, MapWaypoints.GATE_PROMPT_POS.Z))
+	for _, player in ipairs(Players:GetPlayers()) do
+		local char = player.Character
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if hrp and hrp:IsA("BasePart") then
+			hrp.CFrame = targetCf
+		end
+	end
+end
+
 function EnvironmentService.ScanBuildingTriggers()
 	local buildingTargets: { "Gedung A" | "Gedung B" } = { "Gedung A", "Gedung B" }
 
@@ -1343,7 +1427,7 @@ function EnvironmentService.Init(callbacks: EnvironmentCallbacks)
 		"Prompt_MesinKopiRobux",
 		coffeePromptPos,
 		"Mesin Kopi Pos [Robux]",
-		"Beli Kopi +35 Sanity (25 Robux)",
+		string.format("Beli Kopi +35 Sanity (%d Robux)", GameConfig.FACILITY.COFFEE_ROBUX_PRICE),
 		0.2,
 		callbacks.onInteractCoffeeMachineRobux,
 		8
@@ -1407,7 +1491,7 @@ function EnvironmentService.Init(callbacks: EnvironmentCallbacks)
 		"Prompt_PentunganRobux",
 		batonPromptPos,
 		"Pentungan Taktis Pos (3x Pakai)",
-		"Beli dengan Robux (49 Robux)",
+		string.format("Beli dengan Robux (%d Robux)", GameConfig.FACILITY.PENTUNGAN_ROBUX_PRICE),
 		0.2,
 		callbacks.onInteractPentunganRobux,
 		8

@@ -12,6 +12,7 @@
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
@@ -19,6 +20,118 @@ local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfi
 local SanityService = require(script.Parent:WaitForChild("SanityService"))
 
 local InventoryShopService = {}
+
+local HELD_WATER_MODEL_NAME = "_ITK_HeldWaterBottle"
+
+local function findWaterBottleTemplate(): Instance?
+	local furnitur = Workspace:FindFirstChild("Furnitur")
+	if furnitur then
+		local wb = furnitur:FindFirstChild("WaterBottle", true)
+		if wb then
+			return wb
+		end
+	end
+	return Workspace:FindFirstChild("WaterBottle", true)
+end
+
+local function clearHeldVisualFromCharacter(character: Model?)
+	if not character then
+		return
+	end
+	local existing = character:FindFirstChild(HELD_WATER_MODEL_NAME)
+	if existing then
+		existing:Destroy()
+	end
+end
+
+local function attachWaterBottleVisualToCharacter(character: Model)
+	clearHeldVisualFromCharacter(character)
+	local handPart = character:FindFirstChild("RightHand")
+		or character:FindFirstChild("Right Arm")
+	if not (handPart and handPart:IsA("BasePart")) then
+		return
+	end
+
+	local holder = Instance.new("Model")
+	holder.Name = HELD_WATER_MODEL_NAME
+
+	local template = findWaterBottleTemplate()
+	local gripPart: BasePart? = nil
+
+	if template then
+		local cloned = template:Clone()
+		cloned.Name = "WaterBottleVisual"
+		for _, desc in ipairs(cloned:GetDescendants()) do
+			if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
+				desc:Destroy()
+			elseif desc:IsA("BasePart") then
+				desc.Anchored = false
+				desc.CanCollide = false
+				desc.CanTouch = false
+				desc.CanQuery = false
+				desc.Massless = true
+			end
+		end
+		if cloned:IsA("Model") then
+			local body = cloned:FindFirstChild("Bottle", true) or cloned.PrimaryPart or cloned:FindFirstChildWhichIsA("BasePart", true)
+			if body and body:IsA("BasePart") then
+				gripPart = body
+				cloned.PrimaryPart = body
+				for _, desc in ipairs(cloned:GetDescendants()) do
+					if desc:IsA("BasePart") and desc ~= body then
+						local w = Instance.new("WeldConstraint")
+						w.Part0 = body
+						w.Part1 = desc
+						w.Parent = desc
+					end
+				end
+			end
+			cloned.Parent = holder
+		elseif cloned:IsA("BasePart") then
+			cloned.Anchored = false
+			cloned.CanCollide = false
+			cloned.CanTouch = false
+			cloned.CanQuery = false
+			cloned.Massless = true
+			gripPart = cloned
+			cloned.Parent = holder
+		end
+	end
+
+	if not gripPart then
+		local fb = Instance.new("Part")
+		fb.Name = "BottleFallback"
+		fb.Shape = Enum.PartType.Cylinder
+		fb.Size = Vector3.new(1.05, 0.42, 0.42)
+		fb.Color = Color3.fromRGB(165, 224, 255)
+		fb.Material = Enum.Material.Glass
+		fb.Transparency = 0.25
+		fb.Anchored = false
+		fb.CanCollide = false
+		fb.CanTouch = false
+		fb.CanQuery = false
+		fb.Massless = true
+		fb.Parent = holder
+		gripPart = fb
+	end
+
+	local resolvedGrip = gripPart :: BasePart
+	holder.PrimaryPart = resolvedGrip
+	holder.Parent = character
+
+	local isR6Arm = handPart.Name == "Right Arm"
+	local offsetCf = if isR6Arm
+		then CFrame.new(0, -1.05, -0.32) * CFrame.Angles(math.rad(-15), 0, 0)
+		else CFrame.new(0, -0.18, -0.22) * CFrame.Angles(math.rad(-15), 0, 0)
+
+	holder:PivotTo(handPart.CFrame * offsetCf)
+
+	local handWeld = Instance.new("WeldConstraint")
+	handWeld.Name = "HeldWaterWeld"
+	handWeld.Part0 = handPart
+	handWeld.Part1 = resolvedGrip
+	handWeld.Parent = resolvedGrip
+end
 
 local MAX_SLOTS: number = GameConfig.INVENTORY_MAX_SLOTS -- 6 slot tanpa tumpuk
 
@@ -93,6 +206,34 @@ local function normalizeEquippedSlot()
 	end
 end
 
+local function syncHeldVisualForAllPlayers()
+	normalizeEquippedSlot()
+	local eqId = if equippedSlotIndex then inventorySlots[equippedSlotIndex] else nil
+	for _, player in ipairs(Players:GetPlayers()) do
+		local char = player.Character
+		if char then
+			if eqId == "AirPutih" then
+				attachWaterBottleVisualToCharacter(char)
+			else
+				clearHeldVisualFromCharacter(char)
+			end
+		end
+	end
+end
+
+function InventoryShopService.SyncHeldVisualForPlayer(player: Player)
+	normalizeEquippedSlot()
+	local eqId = if equippedSlotIndex then inventorySlots[equippedSlotIndex] else nil
+	local char = player.Character
+	if char then
+		if eqId == "AirPutih" then
+			attachWaterBottleVisualToCharacter(char)
+		else
+			clearHeldVisualFromCharacter(char)
+		end
+	end
+end
+
 function InventoryShopService.ResetForShift(isNewGame: boolean)
 	lastFeedbackMessage = ""
 
@@ -111,6 +252,7 @@ function InventoryShopService.ResetForShift(isNewGame: boolean)
 	else
 		normalizeEquippedSlot()
 	end
+	syncHeldVisualForAllPlayers()
 
 	-- Stok Toko diacak ulang setiap pergantian shift
 	shopStock = {
@@ -140,6 +282,7 @@ end
 function InventoryShopService.SetEquippedSlot(slotIndex: number?): boolean
 	if slotIndex == nil or slotIndex <= 0 then
 		equippedSlotIndex = nil
+		syncHeldVisualForAllPlayers()
 		return true
 	end
 	local idx = math.floor(slotIndex)
@@ -150,10 +293,24 @@ function InventoryShopService.SetEquippedSlot(slotIndex: number?): boolean
 		if equippedSlotIndex == idx then
 			equippedSlotIndex = nil
 		end
+		syncHeldVisualForAllPlayers()
 		return false
 	end
 	equippedSlotIndex = idx
+	syncHeldVisualForAllPlayers()
 	return true
+end
+
+function InventoryShopService.SetEquippedByItemId(itemId: string?): boolean
+	if not itemId or itemId == "" then
+		return InventoryShopService.SetEquippedSlot(nil)
+	end
+	for i = 1, MAX_SLOTS do
+		if inventorySlots[i] == itemId then
+			return InventoryShopService.SetEquippedSlot(i)
+		end
+	end
+	return InventoryShopService.SetEquippedSlot(nil)
 end
 
 function InventoryShopService.GetEquippedSlot(): (number?, string?)
@@ -186,10 +343,13 @@ function InventoryShopService.DrinkWaterFromDispenser(): (boolean, string)
 		return false, lastFeedbackMessage
 	end
 
-	waterCooldownEndsAt = now + GameConfig.FACILITY.WATER_DISPENSER_COOLDOWN
+	local waterCooldown = (GameConfig.FACILITY and GameConfig.FACILITY.WATER_DISPENSER_COOLDOWN)
+		or GameConfig.SANITY.WATER_DISPENSER_COOLDOWN
+		or 60
+	waterCooldownEndsAt = now + waterCooldown
 	inventorySlots[emptySlot] = "AirPutih"
 	setFeedbackInternal(string.format(
-		"Air Putih diambil ke Slot %d! Pegang dari Hotbar [%d] lalu gunakan untuk +5%% Sanity.",
+		"Air Putih diambil ke Slot %d! Pegang dari Hotbar [%d] lalu klik untuk minum (+5%% Sanity).",
 		emptySlot,
 		emptySlot
 	))
@@ -282,6 +442,19 @@ function InventoryShopService.GrantVerifiedRobuxPurchase(playerId: number, produ
 		))
 		return true
 	end
+	-- Tambahkan di dalam GrantVerifiedRobuxPurchase, sebelum `return false`:
+	if GameConfig.COIN_PACKS then
+		for _, pack in pairs(GameConfig.COIN_PACKS) do
+			if productId > 0 and productId == pack.productId then
+				if type(purchaseId) == "string" and purchaseId ~= "" then
+					processedReceipts[purchaseId] = true
+				end
+				InventoryShopService.AddCoins(pack.coins)
+				setFeedbackInternal(string.format("[ROBUX] Berhasil membeli +%d Coins!", pack.coins))
+				return true
+			end
+		end
+	end
 	return false
 end
 
@@ -365,6 +538,7 @@ function InventoryShopService.UseEquippedItem(): (boolean, string)
 	-- Habiskan 1 slot item yang sedang dipegang (tidak menumpuk)
 	inventorySlots[eqSlot] = nil
 	equippedSlotIndex = nil
+	syncHeldVisualForAllPlayers()
 	cooldownEndsAt[itemId] = now + itemDef.cooldown
 	SanityService.AddSanity(itemDef.sanityRestore)
 	setFeedbackInternal(string.format(
@@ -388,6 +562,7 @@ function InventoryShopService.TryDefendWithPentungan(attackerName: string): bool
 	if eqSlot and eqId == "Pentungan" and now >= (cooldownEndsAt.Pentungan or 0) then
 		inventorySlots[eqSlot] = nil
 		equippedSlotIndex = nil
+		syncHeldVisualForAllPlayers()
 		cooldownEndsAt.Pentungan = now + GameConfig.ITEMS.Pentungan.cooldown
 		setFeedbackInternal(string.format(
 			"PENTUNGAN DIGUNAKAN! Berhasil mengusir serangan %s (-%d%% Sanity)!",

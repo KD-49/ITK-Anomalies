@@ -23,9 +23,15 @@ local RemoteNames = {
 		SHIFT5_FADE_TELEPORT = "Shift5FadeTeleport",
 		SHIFT5_FINAL_ALERT = "Shift5FinalAlert",
 		SHIFT5_ENDING = "Shift5Ending",
+		SHIFT5_CHASE_START = "Shift5ChaseStart",
+		SHIFT5_OWO_CAUGHT = "Shift5OwOCaught",
+		SHIFT5_CHASE_STOP = "Shift5ChaseStop",
 	},
 
 	ACTIONS = {
+		START_GAME = "StartGame",
+		CONTINUE_SHIFT = "ContinueShift",
+		RETURN_TO_LOBBY = "ReturnToLobby",
 		REQUEST_CARD = "RequestCard",
 		ASK_REASON = "AskReason",
 		ASK_QUIRK = "AskQuirk",
@@ -33,7 +39,6 @@ local RemoteNames = {
 		NEXT_SHIFT = "NextShift",
 		RETRY_SHIFT = "RetryShift",
 		RESTART_GAME = "RestartGame",
-		DEV_SKIP_SHIFT5 = "DevSkipShift5",
 		CONNECT_WIRE = "ConnectWire",
 		POWER_REPAIRED = "PowerRepaired",
 		CALL_DORM = "CallDorm",

@@ -24,7 +24,7 @@ local Shift5InvestigationService = require(script.Parent:WaitForChild("Shift5Inv
 
 local ShiftService = {}
 
-type ShiftPhase = "WaitingForGate" | "Active" | "Result" | "GameOver"
+type ShiftPhase = "Lobby" | "WaitingForGate" | "Active" | "Result" | "GameOver"
 
 local stateSyncEvent: RemoteEvent? = nil
 local openPanelEvent: RemoteEvent? = nil
@@ -34,7 +34,7 @@ local actionEvent: RemoteEvent? = nil
 
 local shiftNumber = 1
 local highestShiftRecord = 1
-local phase: ShiftPhase = "WaitingForGate"
+local phase: ShiftPhase = "Lobby"
 local isTransitioning = false
 local shiftSessionId = 0
 local lastPhoneResponse = "Ketik 3 digit nomor telepon kamar asrama (lihat di Tab 1 Laptop) lalu tekan [📞 Panggil]."
@@ -249,12 +249,40 @@ local function spawnNextVisitorInShift()
 	ShiftService.BroadcastState()
 end
 
+function ShiftService.EnterLobby()
+	shiftSessionId += 1
+	phase = "Lobby"
+	isTransitioning = false
+	wiringSession = nil
+	shiftReport = nil
+	gameOverData = nil
+
+	AnomalyService.ResetForShift(stats.totalVisitors)
+	Shift5InvestigationService.Reset()
+	VisitorService.CleanupAllVisitors()
+	InventoryShopService.SetEquippedSlot(nil)
+
+	EnvironmentService.SetGateTutorialActive(false)
+	EnvironmentService.SetGateOpen(false)
+	EnvironmentService.SetPlayersMovementLocked(true)
+	EnvironmentService.TeleportAllPlayersToPosSatpam()
+
+	if openPanelEvent then
+		openPanelEvent:FireAllClients(RemoteNames.PANELS.CLOSE_LOKET)
+	end
+	ShiftService.BroadcastState()
+end
+
 function ShiftService.StartShift(targetShift: number, options: { isNewGame: boolean?, isRetry: boolean? }?)
 	local isNewGame = if options and options.isNewGame ~= nil then options.isNewGame else false
 	local isRetry = if options and options.isRetry ~= nil then options.isRetry else false
+	local wasInLobbyOrGameOver = (phase == "Lobby" or phase == "GameOver")
 
 	shiftSessionId += 1
-	shiftNumber = math.max(1, targetShift)
+	shiftNumber = math.clamp(targetShift, 1, 5)
+	if shiftNumber > highestShiftRecord then
+		highestShiftRecord = shiftNumber
+	end
 	phase = "WaitingForGate"
 	isTransitioning = false
 	wiringSession = nil
@@ -270,6 +298,10 @@ function ShiftService.StartShift(targetShift: number, options: { isNewGame: bool
 	InvestigationService.ResetForShift(isNewGame)
 	Shift5InvestigationService.Reset()
 
+	EnvironmentService.SetPlayersMovementLocked(false)
+	if wasInLobbyOrGameOver or isNewGame or isRetry then
+		EnvironmentService.TeleportAllPlayersToPosSatpam()
+	end
 	EnvironmentService.SetGateOpen(false)
 	EnvironmentService.SetGateTutorialActive(true)
 
@@ -286,25 +318,6 @@ function ShiftService.StartShift(targetShift: number, options: { isNewGame: bool
 		normalRejected = 0,
 	}
 
-	ShiftService.BroadcastState()
-end
-
-local function startDevSkipToShift5Investigation()
-	shiftSessionId += 1
-	shiftNumber = 5
-	phase = "Active"
-	isTransitioning = false
-	wiringSession = nil
-	shiftReport = nil
-	gameOverData = nil
-	AnomalyService.ResetForShift(GameConfig.GetVisitorsForShift(5))
-	VisitorService.CleanupAllVisitors()
-	EnvironmentService.SetGateTutorialActive(false)
-	EnvironmentService.SetGateOpen(true)
-	if openPanelEvent then
-		openPanelEvent:FireAllClients(RemoteNames.PANELS.CLOSE_LOKET)
-	end
-	Shift5InvestigationService.StartInvestigationPhase()
 	ShiftService.BroadcastState()
 end
 
@@ -574,20 +587,32 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 			return
 		end
 		handleDecision(player, payload.accept)
+	elseif actionType == RemoteNames.ACTIONS.START_GAME then
+		if phase == "Lobby" or phase == "GameOver" or phase == "Result" then
+			ShiftService.StartShift(1, { isNewGame = true, isRetry = false })
+		end
+	elseif actionType == RemoteNames.ACTIONS.CONTINUE_SHIFT then
+		if phase == "Lobby" then
+			ShiftService.StartShift(math.clamp(highestShiftRecord, 1, 5), { isNewGame = false, isRetry = true })
+		end
+	elseif actionType == RemoteNames.ACTIONS.RETURN_TO_LOBBY then
+		ShiftService.EnterLobby()
 	elseif actionType == RemoteNames.ACTIONS.NEXT_SHIFT then
 		if phase == "Result" then
-			ShiftService.StartShift(shiftNumber + 1, { isNewGame = false, isRetry = false })
+			if shiftNumber >= 5 then
+				ShiftService.EnterLobby()
+			else
+				ShiftService.StartShift(shiftNumber + 1, { isNewGame = false, isRetry = false })
+			end
 		end
 	elseif actionType == RemoteNames.ACTIONS.RETRY_SHIFT then
 		if phase == "GameOver" then
 			ShiftService.StartShift(shiftNumber, { isNewGame = false, isRetry = true })
 		end
 	elseif actionType == RemoteNames.ACTIONS.RESTART_GAME then
-		if phase == "GameOver" then
-			ShiftService.StartShift(1, { isNewGame = true, isRetry = false })
+		if phase == "GameOver" or phase == "Result" then
+			ShiftService.EnterLobby()
 		end
-	elseif actionType == RemoteNames.ACTIONS.DEV_SKIP_SHIFT5 then
-		startDevSkipToShift5Investigation()
 	elseif actionType == RemoteNames.ACTIONS.CONNECT_WIRE then
 		handleConnectWire(player, payload)
 	elseif actionType == RemoteNames.ACTIONS.POWER_REPAIRED then
@@ -603,12 +628,18 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 			ShiftService.BroadcastState()
 		end
 	elseif actionType == RemoteNames.ACTIONS.EQUIP_ITEM then
-		if phase ~= "GameOver" then
+		if phase ~= "GameOver" and phase ~= "Lobby" then
 			local rawSlot = payload.slotIndex
-			local targetSlot = if type(rawSlot) == "number" and rawSlot >= 1 and rawSlot <= GameConfig.INVENTORY_MAX_SLOTS
-				then math.floor(rawSlot)
-				else nil
-			InventoryShopService.SetEquippedSlot(targetSlot)
+			if type(rawSlot) == "number" then
+				local targetSlot = if rawSlot >= 1 and rawSlot <= GameConfig.INVENTORY_MAX_SLOTS
+					then math.floor(rawSlot)
+					else nil
+				InventoryShopService.SetEquippedSlot(targetSlot)
+			elseif type(payload.itemId) == "string" then
+				InventoryShopService.SetEquippedByItemId(payload.itemId)
+			else
+				InventoryShopService.SetEquippedSlot(nil)
+			end
 			ShiftService.BroadcastState()
 		end
 	elseif actionType == RemoteNames.ACTIONS.USE_ITEM then
@@ -714,13 +745,42 @@ function ShiftService.Init()
 	VisitorService.Init()
 	InvestigationService.Init()
 	SanityService.SetOnSanityDepleted(triggerSanityDepletedGameOver)
-	Shift5InvestigationService.Init(cutsceneEvent, ShiftService.BroadcastState, function(building, count)
-		finishShiftAndCalculateReport({
-			building = building,
-			collectedCount = count,
-			totalEvidence = 3,
-		})
-	end)
+	Shift5InvestigationService.Init(
+		cutsceneEvent,
+		ShiftService.BroadcastState,
+		function(_buildingSummary: string, _count: number)
+			-- Pemain berhasil lolos dari pengejaran Anomali OwO di Shift 5 -> Hadiah selesai & kembali ke Lobby!
+			highestShiftRecord = math.max(highestShiftRecord, 5)
+			InventoryShopService.AddCoins(GameConfig.SCORING.BASE_SALARY + GameConfig.SCORING.RANK_S_BONUS)
+			ShiftService.EnterLobby()
+		end,
+		function(caughtBuilding: string)
+			-- Pemain tertangkap oleh Anomali OwO -> Game Over!
+			if phase == "GameOver" then
+				return
+			end
+			phase = "GameOver"
+			shiftSessionId += 1
+			isTransitioning = false
+			wiringSession = nil
+			AnomalyService.ResetForShift(stats.totalVisitors)
+			VisitorService.CleanupAllVisitors()
+			InventoryShopService.SetEquippedSlot(nil)
+			EnvironmentService.SetPlayersMovementLocked(true)
+			EnvironmentService.TeleportAllPlayersToPosSatpam()
+			gameOverData = {
+				shiftNumber = 5,
+				killerName = "Anomali OwO",
+				anomalyType = "Tertangkap di " .. caughtBuilding,
+				explanation = "Kamu tertangkap oleh Anomali OwO saat mencari barang bukti di " .. caughtBuilding .. "!",
+				isOwOCaught = true,
+			}
+			if jumpscareEvent then
+				jumpscareEvent:FireAllClients(gameOverData)
+			end
+			ShiftService.BroadcastState()
+		end
+	)
 	
 	EnvironmentService.Init({
 		onOpenGateStartShift = function(_player: Player)
@@ -836,12 +896,29 @@ function ShiftService.Init()
 		actionEvent.OnServerEvent:Connect(onClientAction)
 	end
 
-	Players.PlayerAdded:Connect(function(player: Player)
-		task.delay(1.0, function()
+	local function onPlayerJoined(player: Player)
+		player.CharacterAdded:Connect(function()
+			task.delay(0.4, function()
+				InventoryShopService.SyncHeldVisualForPlayer(player)
+				if phase == "Lobby" or phase == "GameOver" then
+					EnvironmentService.SetPlayersMovementLocked(true)
+				end
+			end)
+		end)
+		task.delay(0.6, function()
 			ShiftService.BroadcastState()
 			Shift5InvestigationService.SyncHudToPlayer(player)
 		end)
-	end)
+		task.delay(1.8, function()
+			ShiftService.BroadcastState()
+			Shift5InvestigationService.SyncHudToPlayer(player)
+		end)
+	end
+
+	Players.PlayerAdded:Connect(onPlayerJoined)
+	for _, existingPlayer in ipairs(Players:GetPlayers()) do
+		onPlayerJoined(existingPlayer)
+	end
 
 	Players.PlayerRemoving:Connect(function(player)
 		playerLastActionAt[player] = nil
@@ -850,7 +927,7 @@ function ShiftService.Init()
 		end
 	end)
 
-	ShiftService.StartShift(1, { isNewGame = true, isRetry = false })
+	ShiftService.EnterLobby()
 end
 
 return ShiftService

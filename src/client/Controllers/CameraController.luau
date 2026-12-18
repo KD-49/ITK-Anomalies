@@ -1,9 +1,10 @@
 --!strict
 -- CameraController.luau
 -- Controller Client yang menangani kamera pemain:
--- 1. Mode tampilan Kamera CCTV (CCTV 1 - 4) beserta goyangan (sway) kamera
--- 2. Menyembunyikan bodi model Camera 3D secara lokal agar pandangan CCTV tidak terhalang
--- 3. Cutscene 3D Serangan Anomali Agresif (Kamera mengunci wajah anomali saat menerkam/menggigit pemain + FOV zoom + guncangan)
+-- 1. Kamera sinematik Lobby Game (menyorot Pos Satpam ITK & gerbang malam hari)
+-- 2. Mode tampilan Kamera CCTV beserta goyangan (sway) kamera
+-- 3. Menyembunyikan bodi model Camera 3D secara lokal agar pandangan CCTV tidak terhalang
+-- 4. Cutscene 3D Serangan Anomali Agresif & Anomali OwO Shift 5
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -22,8 +23,10 @@ local CCTV_NAMES = {
 }
 
 local cctvOpen = false
+local lobbyCameraActive = false
 local currentCctvIndex = 1
 local cctvConn: RBXScriptConnection? = nil
+local lobbyCamConn: RBXScriptConnection? = nil
 local attackCutsceneConn: RBXScriptConnection? = nil
 
 local freeCursorEnabled = true
@@ -32,7 +35,8 @@ local freeCursorModal: TextButton? = nil
 local cursorRenderBound = false
 
 local function syncCursorState()
-	local shouldBeFree = (attackCutsceneConn == nil) and (freeCursorEnabled or cursorPanelForcedFree)
+	local shouldBeFree = (attackCutsceneConn == nil)
+		and (lobbyCameraActive or freeCursorEnabled or cursorPanelForcedFree)
 	if freeCursorModal then
 		freeCursorModal.Visible = shouldBeFree
 	end
@@ -41,6 +45,24 @@ local function syncCursorState()
 		if not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
 			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
 		end
+	end
+end
+
+local function restoreDefaultPlayerCamera()
+	local cam = Workspace.CurrentCamera
+	if not cam then
+		return
+	end
+	if cctvOpen or lobbyCameraActive or attackCutsceneConn ~= nil then
+		return
+	end
+	cam.CameraType = Enum.CameraType.Custom
+	cam.FieldOfView = 70
+	local localPlr = Players.LocalPlayer
+	local char = if localPlr then localPlr.Character else nil
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if hum then
+		cam.CameraSubject = hum
 	end
 end
 
@@ -105,6 +127,60 @@ function CameraController.Init()
 	syncCursorState()
 end
 
+function CameraController.IsLobbyCameraActive(): boolean
+	return lobbyCameraActive
+end
+
+function CameraController.StartLobbyCamera()
+	CameraController.StopCctv()
+	CameraController.StopAttackCutscene()
+	if lobbyCameraActive then
+		syncCursorState()
+		return
+	end
+	lobbyCameraActive = true
+	if lobbyCamConn then
+		lobbyCamConn:Disconnect()
+		lobbyCamConn = nil
+	end
+
+	-- Sudut sinematik malam hari menyorot area Gerbang Utama & Pos Satpam ITK
+	local baseCamPos = Vector3.new(-62.0, 81.5, 29.0)
+	local baseLookAt = Vector3.new(-108.0, 72.5, -10.0)
+
+	lobbyCamConn = RunService.RenderStepped:Connect(function()
+		if not lobbyCameraActive then
+			return
+		end
+		local cam = Workspace.CurrentCamera
+		if cam then
+			cam.CameraType = Enum.CameraType.Scriptable
+			cam.FieldOfView = 62
+			local t = os.clock()
+			local driftX = math.sin(t * 0.22) * 5.0
+			local driftY = math.cos(t * 0.18) * 1.1
+			local driftZ = math.cos(t * 0.16) * 3.5
+			local eye = baseCamPos + Vector3.new(driftX, driftY, driftZ)
+			local look = baseLookAt + Vector3.new(math.sin(t * 0.14) * 2.5, 0, 0)
+			cam.CFrame = CFrame.lookAt(eye, look)
+		end
+	end)
+	syncCursorState()
+end
+
+function CameraController.StopLobbyCamera()
+	if not lobbyCameraActive and not lobbyCamConn then
+		return
+	end
+	lobbyCameraActive = false
+	if lobbyCamConn then
+		lobbyCamConn:Disconnect()
+		lobbyCamConn = nil
+	end
+	restoreDefaultPlayerCamera()
+	syncCursorState()
+end
+
 function CameraController.IsCctvOpen(): boolean
 	return cctvOpen
 end
@@ -132,19 +208,8 @@ function CameraController.StopAttackCutscene()
 		attackCutsceneConn:Disconnect()
 		attackCutsceneConn = nil
 	end
-	local cam = Workspace.CurrentCamera
-	if cam then
-		cam.FieldOfView = 70
-		if not cctvOpen then
-			cam.CameraType = Enum.CameraType.Custom
-			local localPlr = Players.LocalPlayer
-			local char = if localPlr then localPlr.Character else nil
-			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
-			if hum then
-				cam.CameraSubject = hum
-			end
-		end
-	end
+	restoreDefaultPlayerCamera()
+	syncCursorState()
 end
 
 function CameraController.StopCctv()
@@ -154,20 +219,11 @@ function CameraController.StopCctv()
 		cctvConn = nil
 	end
 	setCctvModelsLocalTransparency(0)
-	local cam = Workspace.CurrentCamera
-	if cam and not attackCutsceneConn then
-		cam.CameraType = Enum.CameraType.Custom
-		cam.FieldOfView = 70
-		local localPlr = Players.LocalPlayer
-		local char = if localPlr then localPlr.Character else nil
-		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
-		if hum then
-			cam.CameraSubject = hum
-		end
-	end
+	restoreDefaultPlayerCamera()
 end
 
 function CameraController.StartCctv(index: number)
+	CameraController.StopLobbyCamera()
 	CameraController.StopAttackCutscene()
 	local totalCams = getTotalCctvCount()
 	currentCctvIndex = ((index - 1) % totalCams) + 1
@@ -199,8 +255,9 @@ function CameraController.StepCctv(delta: number)
 	CameraController.StartCctv(currentCctvIndex + delta)
 end
 
--- Cutscene 3D saat anomali agresif menerkam/menggigit pemain (tanpa layar bertuliskan teks "Jumpscare")
+-- Cutscene 3D saat anomali agresif / OwO menangkap pemain
 function CameraController.PlayAttackCutscene(npcModel: Model?, durationSec: number)
+	CameraController.StopLobbyCamera()
 	CameraController.StopCctv()
 	CameraController.StopAttackCutscene()
 
@@ -209,7 +266,6 @@ function CameraController.PlayAttackCutscene(npcModel: Model?, durationSec: numb
 		return
 	end
 
-	-- Cari model NPC di ActiveVisitors jika referensi belum ter-replicate penuh
 	local targetModel = npcModel
 	if not targetModel or not targetModel.Parent then
 		local visFolder = Workspace:FindFirstChild("ActiveVisitors")
@@ -228,19 +284,22 @@ function CameraController.PlayAttackCutscene(npcModel: Model?, durationSec: numb
 			return
 		end
 
-		local head = if targetModel and targetModel.Parent then targetModel:FindFirstChild("Head") :: BasePart? else nil
-		local torso = if targetModel and targetModel.Parent then targetModel:FindFirstChild("Torso") :: BasePart? else nil
-		local neck = if torso then torso:FindFirstChild("Neck") :: Motor6D? else nil
+		local headInst = if targetModel and targetModel.Parent then targetModel:FindFirstChild("Head") else nil
+		local head: BasePart? = if headInst and headInst:IsA("BasePart")
+			then headInst
+			elseif targetModel and targetModel.Parent then (targetModel.PrimaryPart or targetModel:FindFirstChildWhichIsA("BasePart"))
+			else nil
+		local torso = if targetModel and targetModel.Parent then targetModel:FindFirstChild("Torso") else nil
+		local neckInst = if torso then torso:FindFirstChild("Neck") else nil
+		local neck = if neckInst and neckInst:IsA("Motor6D") then neckInst else nil
 
 		if head then
 			cam.CameraType = Enum.CameraType.Scriptable
-			-- Gerakan menerkam/menggigit berulang ke arah kamera pemain
 			local bitePulse = math.abs(math.sin(elapsed * 16))
-			local distFromFace = 2.5 - (bitePulse * 1.15)
+			local distFromFace = 2.6 - (bitePulse * 1.1)
 			local headCf = head.CFrame
 			local camPos = headCf.Position + (headCf.LookVector * distFromFace) + Vector3.new(0, 0.08, 0)
 
-			-- Guncangan hebat saat digigit/diterkam
 			local shakeX = (math.random() - 0.5) * 0.28
 			local shakeY = (math.random() - 0.5) * 0.28
 			local shakeRoll = (math.random() - 0.5) * 0.22
@@ -254,11 +313,11 @@ function CameraController.PlayAttackCutscene(npcModel: Model?, durationSec: numb
 				neck.Transform = CFrame.Angles(biteAngle, 0, math.sin(elapsed * 18) * math.rad(15))
 			end
 		else
-			-- Fallback jika tidak ada model 3D (misal kematian karena Sanity habis / Waktu Gardu habis)
 			cam.CameraType = Enum.CameraType.Scriptable
 			local localPlayer = Players.LocalPlayer
 			local char = if localPlayer then localPlayer.Character else nil
-			local hrp = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			local hrpInst = if char then char:FindFirstChild("HumanoidRootPart") else nil
+			local hrp = if hrpInst and hrpInst:IsA("BasePart") then hrpInst else nil
 			local baseCf = if hrp then (hrp.CFrame * CFrame.new(0, 1.5, 0)) else origCamCf
 			local rx = (math.random() - 0.5) * 0.32
 			local ry = (math.random() - 0.5) * 0.32

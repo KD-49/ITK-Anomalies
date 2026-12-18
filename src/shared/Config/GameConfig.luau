@@ -59,20 +59,20 @@ GameConfig.SCORING = {
 
 -- ID Developer Product / GamePass Robux untuk Mesin Kopi & Pentungan 3x Pakai di Pos Satpam
 GameConfig.ROBUX_PRODUCTS = {
-	COFFEE_MACHINE_DEV_PRODUCT_ID = 0, -- Isi ID Developer Product Robux jika sudah dipublikasikan
-	PENTUNGAN_3X_DEV_PRODUCT_ID = 0,
-	COFFEE_ROBUX_PRICE_TEXT = "25 Robux",
-	PENTUNGAN_3X_ROBUX_PRICE_TEXT = "49 Robux",
+	COFFEE_MACHINE_DEV_PRODUCT_ID = 3747348865,
+	PENTUNGAN_3X_DEV_PRODUCT_ID = 3747349073,
+	COFFEE_ROBUX_PRICE_TEXT = "75 Robux",
+	PENTUNGAN_3X_ROBUX_PRICE_TEXT = "145 Robux",
 }
 
 -- Fasilitas di dalam Pos Satpam (Dispenser Air, Mesin Kopi Robux, Pentungan Robux)
 GameConfig.FACILITY = {
 	WATER_DISPENSER_RESTORE = 5, -- +5 Sanity sekali minum
 	WATER_DISPENSER_COOLDOWN = 60, -- 1 menit
-	COFFEE_ROBUX_PRODUCT_ID = GameConfig.ROBUX_PRODUCTS.COFFEE_MACHINE_DEV_PRODUCT_ID,
-	COFFEE_ROBUX_PRICE = 25,
-	PENTUNGAN_ROBUX_PRODUCT_ID = GameConfig.ROBUX_PRODUCTS.PENTUNGAN_3X_DEV_PRODUCT_ID,
-	PENTUNGAN_ROBUX_PRICE = 49,
+	COFFEE_ROBUX_PRODUCT_ID = 3747348865, -- Kopi
+	COFFEE_ROBUX_PRICE = 75,
+	PENTUNGAN_ROBUX_PRODUCT_ID = 3747349073, -- Tongkat satpam
+	PENTUNGAN_ROBUX_PRICE = 145,
 	PENTUNGAN_ROBUX_USES = 3,
 }
 
@@ -85,6 +85,48 @@ GameConfig.CHASE = {
 	CATCH_DISTANCE = 2.8, -- jarak dianggap tertangkap
 	MAX_CHASE_TIME = 6, -- batas waktu kejar
 	CAUGHT_TO_GAMEOVER_DELAY = 1.9, -- durasi jumpscare sebelum layar Game Over
+}
+
+-- Pengaturan pengejaran Anomali OwO pada akhir Shift 5 (Gedung A / Gedung B)
+GameConfig.SHIFT5_OWO = {
+	CHASE_SPEED = 18.8, -- Lebih cepat dari WalkSpeed pemain (16)
+	CATCH_DISTANCE = 3.6, -- Jarak horizontal tertangkap
+	CATCH_MAX_Y_DIFF = 4.8, -- Maks selisih tinggi agar tidak menembus lantai
+	START_GRACE_SECONDS = 2.0, -- Jeda singkat setelah teleport sebelum OwO mulai berlari
+	CAUGHT_TO_GAMEOVER_DELAY = 2.4, -- Durasi cutscene + audio "Sorry ye" sebelum Game Over
+	SOUNDBOARD_INITIAL_DELAY_MIN = 10, -- Jeda awal sebelum soundboard pertama (detik)
+	SOUNDBOARD_INITIAL_DELAY_MAX = 16,
+	SOUNDBOARD_INTERVAL_MIN = 18, -- Jeda antar soundboard agak lama (detik)
+	SOUNDBOARD_INTERVAL_MAX = 30,
+}
+
+-- Konfigurasi Audio Shift 5 (Isi rbxassetid:// setelah upload audio di Roblox Asset Manager,
+-- ATAU cukup taruh objek Sound di SoundService dengan nama yang mengandung kata kunci di bawah!)
+GameConfig.SHIFT5_AUDIO = {
+	-- Lagu utama "Memory of Me" (otomatis mengulang / looped selama pencarian barang Shift 5)
+	MEMORY_OF_ME_ID = "",
+	MEMORY_OF_ME_VOLUME = 0.58,
+
+	-- Khusus audio "Sorry ye" — HANYA diputar saat pemain tertangkap oleh Anomali OwO!
+	SORRY_YE_ID = "",
+	SORRY_YE_VOLUME = 1.0,
+
+	-- Soundboard acak di sela-sela pengejaran (TIDAK termasuk "Sorry ye")
+	SOUNDBOARD_VOLUME = 0.9,
+	SOUNDBOARD_IDS = {
+		HidupJokowi = "", -- "HIDUP JOKOWI!"
+		AntekAsing = "", -- "HAI! Antek-antek asing!"
+		IndonesiaSuram = "", -- "Yang merasa Indonesia suram..."
+		RakyatDesaDolar = "", -- "Orang rakyat di desa gak pakai dolar kok"
+		EmangGuaPikirin = "", -- "Emang gua pikirin?"
+	},
+}
+
+-- Paket Koin Robux di Toko:
+GameConfig.COIN_PACKS = {
+	CoinPackSmall = { productId = 3747348372, coins = 100, price = 49 }, -- kumpulan koin
+	CoinPackMedium = { productId = 3747340377, coins = 500, price = 199 }, -- Tumpukan koin
+	CoinPackLarge = { productId = 3747348716, coins = 1000, price = 260 }, -- Kotak penuh koin
 }
 
 GameConfig.INVENTORY_MAX_SLOTS = 6

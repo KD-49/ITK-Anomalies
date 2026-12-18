@@ -3,8 +3,8 @@
 -- Controller Client yang menangani input pemain:
 -- 1. Tombol Escape untuk menutup panel aktif
 -- 2. Tombol Panah Kiri/Kanan untuk mengganti kamera CCTV
--- 3. Tombol Angka 1 - 4 untuk memegang / menyimpan item dari Hotbar Inventory (Kopi, Teh, Mie, Pentungan)
--- 4. Klik Kiri Mouse / Tombol F untuk menggunakan atau mengayunkan item pixel-art yang sedang dipegang
+-- 3. Tombol Angka 1 - 6 untuk memegang / menyimpan item dari Hotbar Inventory (6 slot non-stacking)
+-- 4. Klik Kiri Mouse / Tombol F untuk menggunakan atau mengayunkan item yang sedang dipegang
 -- 5. Menjembatani pengiriman aksi Client ke Server melalui RemoteEvent.
 
 local GuiService = game:GetService("GuiService")
@@ -26,6 +26,8 @@ local HOTBAR_KEYCODES: { [Enum.KeyCode]: number } = {
 	[Enum.KeyCode.Two] = 2,
 	[Enum.KeyCode.Three] = 3,
 	[Enum.KeyCode.Four] = 4,
+	[Enum.KeyCode.Five] = 5,
+	[Enum.KeyCode.Six] = 6,
 }
 
 function InteractionController.SendActionToServer(actionType: string, payload: any)

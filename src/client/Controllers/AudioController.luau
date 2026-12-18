@@ -1,16 +1,165 @@
 --!strict
 -- AudioController.luau
--- Controller Client yang mengelola efek suara lokal:
+-- Controller Client yang mengelola seluruh efek suara lokal & musik Shift 5:
 -- 1. Suara ketikan/percakapan saat pengunjung menjawab dialog di loket
 -- 2. Suara tombol keypad & dering telepon asrama
 -- 3. Suara konsumsi item & suara Jumpscare
+-- 4. Musik pengejaran Shift 5 ("Memory of Me" berulang otomatis) + Soundboard acak berjeda agak lama
+-- 5. Audio khusus "Sorry ye" yang HANYA diputar saat pemain tertangkap Anomali OwO!
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 
 local AudioController = {}
 
 local activeHorrorSounds: { Sound } = {}
 local lastTypeSoundAt = 0
+
+local shift5ChaseToken = 0
+local shift5MusicSound: Sound? = nil
+local shift5ActiveSoundboard: Sound? = nil
+local shift5SoundboardThread: thread? = nil
+local lastSoundboardKey = ""
+
+local function normalizeAssetId(raw: string?): string
+	if type(raw) ~= "string" then
+		return ""
+	end
+	local trimmed = string.match(raw, "^%s*(.-)%s*$") or ""
+	if trimmed == "" then
+		return ""
+	end
+	if string.match(trimmed, "^%d+$") then
+		return "rbxassetid://" .. trimmed
+	end
+	return trimmed
+end
+
+local function findStudioSoundByKeywords(keywords: { string }, excludeKeywords: { string }?): Sound?
+	local roots: { Instance } = { SoundService, ReplicatedStorage }
+	for _, root in ipairs(roots) do
+		for _, desc in ipairs(root:GetDescendants()) do
+			if desc:IsA("Sound") and normalizeAssetId(desc.SoundId) ~= "" then
+				local low = string.lower(desc.Name)
+				local excluded = false
+				if excludeKeywords then
+					for _, ex in ipairs(excludeKeywords) do
+						if string.find(low, ex, 1, true) then
+							excluded = true
+							break
+						end
+					end
+				end
+				if not excluded then
+					for _, kw in ipairs(keywords) do
+						if string.find(low, kw, 1, true) then
+							return desc
+						end
+					end
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function resolveMemoryOfMeSoundId(): string
+	local cfgId = normalizeAssetId(GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.MEMORY_OF_ME_ID)
+	if cfgId ~= "" then
+		return cfgId
+	end
+	local found = findStudioSoundByKeywords({ "memory", "memoryofme", "memory of me", "memory_of_me" }, { "sorry" })
+	if found then
+		return normalizeAssetId(found.SoundId)
+	end
+	return ""
+end
+
+local function resolveSorryYeSoundId(): string
+	local cfgId = normalizeAssetId(GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.SORRY_YE_ID)
+	if cfgId ~= "" then
+		return cfgId
+	end
+	local found = findStudioSoundByKeywords({ "sorry", "sorryye", "sorry ye", "sorry_ye" }, nil)
+	if found then
+		return normalizeAssetId(found.SoundId)
+	end
+	return ""
+end
+
+type SoundboardEntry = {
+	key: string,
+	soundId: string,
+}
+
+local function collectSoundboardPool(): { SoundboardEntry }
+	local pool: { SoundboardEntry } = {}
+	local seenIds: { [string]: boolean } = {}
+
+	local function addEntry(key: string, rawId: string)
+		local id = normalizeAssetId(rawId)
+		if id == "" or seenIds[id] then
+			return
+		end
+		-- Pastikan "Sorry ye" tidak pernah masuk ke pool soundboard acak!
+		local lowKey = string.lower(key)
+		if string.find(lowKey, "sorry", 1, true) or string.find(lowKey, "memory", 1, true) then
+			return
+		end
+		seenIds[id] = true
+		table.insert(pool, { key = key, soundId = id })
+	end
+
+	-- 1. Dari GameConfig.SHIFT5_AUDIO.SOUNDBOARD_IDS
+	if GameConfig.SHIFT5_AUDIO and type(GameConfig.SHIFT5_AUDIO.SOUNDBOARD_IDS) == "table" then
+		for k, v in pairs(GameConfig.SHIFT5_AUDIO.SOUNDBOARD_IDS) do
+			addEntry(tostring(k), tostring(v))
+		end
+	end
+
+	-- 2. Auto-detect dari SoundService / ReplicatedStorage (jika user memasukkan Sound langsung di Studio)
+	local sbKeywords = {
+		"jokowi",
+		"antek",
+		"suram",
+		"dolar",
+		"dollar",
+		"pikirin",
+		"soundboard",
+		"meme",
+		"owo_sb",
+	}
+	local roots: { Instance } = { SoundService, ReplicatedStorage }
+	for _, root in ipairs(roots) do
+		for _, desc in ipairs(root:GetDescendants()) do
+			if desc:IsA("Sound") and normalizeAssetId(desc.SoundId) ~= "" then
+				local low = string.lower(desc.Name)
+				local parentLow = if desc.Parent then string.lower(desc.Parent.Name) else ""
+				local isExcluded = string.find(low, "sorry", 1, true) ~= nil
+					or string.find(low, "memory", 1, true) ~= nil
+				if not isExcluded then
+					local matched = string.find(parentLow, "soundboard", 1, true) ~= nil
+					if not matched then
+						for _, kw in ipairs(sbKeywords) do
+							if string.find(low, kw, 1, true) then
+								matched = true
+								break
+							end
+						end
+					end
+					if matched then
+						addEntry(desc.Name, desc.SoundId)
+					end
+				end
+			end
+		end
+	end
+
+	return pool
+end
 
 function AudioController.Init()
 	-- Siap digunakan oleh seluruh controller client
@@ -24,6 +173,132 @@ function AudioController.StopHorrorSounds()
 			snd:Stop()
 			snd:Destroy()
 		end
+	end
+end
+
+function AudioController.StopShift5ChaseAudio()
+	shift5ChaseToken += 1
+	if shift5SoundboardThread then
+		local t = shift5SoundboardThread
+		shift5SoundboardThread = nil
+		if t ~= coroutine.running() then
+			pcall(task.cancel, t)
+		end
+	end
+	if shift5MusicSound then
+		if shift5MusicSound.Parent then
+			shift5MusicSound:Stop()
+			shift5MusicSound:Destroy()
+		end
+		shift5MusicSound = nil
+	end
+	if shift5ActiveSoundboard then
+		if shift5ActiveSoundboard.Parent then
+			shift5ActiveSoundboard:Stop()
+			shift5ActiveSoundboard:Destroy()
+		end
+		shift5ActiveSoundboard = nil
+	end
+end
+
+function AudioController.StartShift5ChaseAudio()
+	AudioController.StopShift5ChaseAudio()
+	local myToken = shift5ChaseToken
+
+	-- 1. Putar lagu "Memory of Me" berulang otomatis (Looped + safety Ended replay)
+	local musicId = resolveMemoryOfMeSoundId()
+	if musicId ~= "" then
+		local music = Instance.new("Sound")
+		music.Name = "Shift5_MemoryOfMe"
+		music.SoundId = musicId
+		music.Volume = (GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.MEMORY_OF_ME_VOLUME) or 0.58
+		music.Looped = true
+		music.Parent = SoundService
+		shift5MusicSound = music
+		music:Play()
+
+		music.Ended:Connect(function()
+			if myToken == shift5ChaseToken and shift5MusicSound == music and music.Parent then
+				music.TimePosition = 0
+				music:Play()
+			end
+		end)
+	end
+
+	-- 2. Soundboard acak di sela-sela pengejaran dengan jeda agak lama (TIDAK termasuk "Sorry ye")
+	local owoCfg = GameConfig.SHIFT5_OWO
+	local initMin = if owoCfg then owoCfg.SOUNDBOARD_INITIAL_DELAY_MIN else 10
+	local initMax = if owoCfg then owoCfg.SOUNDBOARD_INITIAL_DELAY_MAX else 16
+	local gapMin = if owoCfg then owoCfg.SOUNDBOARD_INTERVAL_MIN else 18
+	local gapMax = if owoCfg then owoCfg.SOUNDBOARD_INTERVAL_MAX else 30
+
+	shift5SoundboardThread = task.spawn(function()
+		task.wait(math.random(initMin, initMax))
+		while myToken == shift5ChaseToken do
+			local pool = collectSoundboardPool()
+			if #pool > 0 then
+				local candidates: { SoundboardEntry } = {}
+				for _, entry in ipairs(pool) do
+					if #pool == 1 or entry.key ~= lastSoundboardKey then
+						table.insert(candidates, entry)
+					end
+				end
+				local chosen = candidates[math.random(1, math.max(1, #candidates))]
+				if chosen then
+					lastSoundboardKey = chosen.key
+					if shift5ActiveSoundboard and shift5ActiveSoundboard.Parent then
+						shift5ActiveSoundboard:Stop()
+						shift5ActiveSoundboard:Destroy()
+					end
+					local sb = Instance.new("Sound")
+					sb.Name = "Shift5_Soundboard_" .. chosen.key
+					sb.SoundId = chosen.soundId
+					sb.Volume = (GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.SOUNDBOARD_VOLUME) or 0.9
+					sb.Looped = false
+					sb.Parent = SoundService
+					shift5ActiveSoundboard = sb
+					sb:Play()
+
+					task.delay(8.0, function()
+						if sb and sb.Parent then
+							sb:Destroy()
+						end
+						if shift5ActiveSoundboard == sb then
+							shift5ActiveSoundboard = nil
+						end
+					end)
+				end
+			end
+
+			local waitSec = math.random(gapMin, gapMax)
+			task.wait(waitSec)
+		end
+	end)
+end
+
+-- Diputar KHUSUS saat pemain tertangkap oleh Anomali OwO di Shift 5 ("Sorry ye")
+function AudioController.PlayShift5OwOCaughtAudio()
+	AudioController.StopShift5ChaseAudio()
+	AudioController.StopHorrorSounds()
+
+	local sorryId = resolveSorryYeSoundId()
+	if sorryId ~= "" then
+		local snd = Instance.new("Sound")
+		snd.Name = "Shift5_SorryYe"
+		snd.SoundId = sorryId
+		snd.Volume = (GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.SORRY_YE_VOLUME) or 1.0
+		snd.Looped = false
+		snd.Parent = SoundService
+		table.insert(activeHorrorSounds, snd)
+		snd:Play()
+		task.delay(6.0, function()
+			if snd and snd.Parent then
+				snd:Destroy()
+			end
+		end)
+	else
+		-- Fallback aman jika ID audio "Sorry ye" belum diisi
+		AudioController.PlayBiteAttackSound()
 	end
 end
 

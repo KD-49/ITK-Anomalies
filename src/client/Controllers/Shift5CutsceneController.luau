@@ -1,7 +1,8 @@
 --!strict
 -- Shift5CutsceneController.luau
--- Menghubungkan HUD Investigasi Shift 5 (Tujuan, Kunci & Bukti, Jurnal Penyelidikan)
--- serta Cutscene Ending & Post-Credit dari StarterGui (ITK-Anomalies).
+-- Menghubungkan HUD Investigasi Shift 5 (Tujuan, Kunci & Bukti, Jurnal Penyelidikan),
+-- audio pengejaran Anomali OwO (Memory of Me + Soundboard + khusus "Sorry ye" saat tertangkap),
+-- serta Cutscene Layar Gelap & Kembali ke Lobby saat berhasil lolos.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -10,8 +11,10 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local MapWaypoints = require(Shared:WaitForChild("Constants"):WaitForChild("MapWaypoints"))
 local RemoteNames = require(Shared:WaitForChild("Constants"):WaitForChild("RemoteNames"))
+
+local AudioController = require(script.Parent:WaitForChild("AudioController"))
+local CameraController = require(script.Parent:WaitForChild("CameraController"))
 
 local Shift5CutsceneController = {}
 
@@ -75,19 +78,6 @@ local function updateResponsiveHudScale()
 	end
 end
 
-local function restoreCustomCamera()
-	local cam = Workspace.CurrentCamera
-	if cam then
-		cam.CameraType = Enum.CameraType.Custom
-		cam.FieldOfView = 70
-		local char = localPlayer.Character
-		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
-		if hum then
-			cam.CameraSubject = hum
-		end
-	end
-end
-
 local function syncJurnalVisibility()
 	if jurnalCard then
 		jurnalCard.Visible = not jurnalCollapsed
@@ -97,52 +87,104 @@ local function syncJurnalVisibility()
 	end
 end
 
+local function finishEndingOverlay()
+	cutsceneSeq += 1
+	local fade = fadeFrame
+	local btn = closeBtn
+	local center = centerText
+	if btn then
+		btn.Visible = false
+	end
+	if center then
+		center.TextTransparency = 1
+	end
+	localPlayer:SetAttribute("Shift5EndingActive", false)
+	if fade then
+		local tw = TweenService:Create(
+			fade,
+			TweenInfo.new(0.65, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ BackgroundTransparency = 1 }
+		)
+		tw:Play()
+		task.delay(0.7, function()
+			if fade then
+				fade.Visible = false
+			end
+		end)
+	end
+end
+
 local function bindStarterGui()
 	local playerGui = localPlayer:WaitForChild("PlayerGui")
-	local gui = playerGui:WaitForChild("Shift5CutsceneAndHudGui") :: ScreenGui
+	local gui = playerGui:WaitForChild("Shift5CutsceneAndHudGui", 15) :: ScreenGui?
+	if not gui then
+		warn("[Shift5CutsceneController] Shift5CutsceneAndHudGui tidak ditemukan di PlayerGui!")
+		return
+	end
 	screenGui = gui
 
-	hudUiScale = gui:WaitForChild("HudUiScale") :: UIScale
+	hudUiScale = gui:FindFirstChild("HudUiScale") :: UIScale?
 
-	local hud = gui:WaitForChild("Shift5InvestigationHud") :: Frame
+	local hud = gui:WaitForChild("Shift5InvestigationHud", 10) :: Frame?
+	if not hud then
+		return
+	end
 	hud.Visible = false
 	hudFrame = hud
 
-	local tujuanCard = hud:WaitForChild("TujuanCard") :: Frame
+	local tujuanCard = hud:FindFirstChild("TujuanCard") :: Frame?
 	objRows = {}
-	for i = 1, 4 do
-		local row = tujuanCard:WaitForChild("Obj" .. tostring(i)) :: Frame
-		table.insert(objRows, {
-			icon = row:WaitForChild("IconLabel") :: TextLabel,
-			text = row:WaitForChild("TextLabel") :: TextLabel,
-		})
+	if tujuanCard then
+		for i = 1, 4 do
+			local row = tujuanCard:FindFirstChild("Obj" .. tostring(i)) :: Frame?
+			if row then
+				local ic = row:FindFirstChild("IconLabel") :: TextLabel?
+				local tx = row:FindFirstChild("TextLabel") :: TextLabel?
+				if ic and tx then
+					table.insert(objRows, {
+						icon = ic,
+						text = tx,
+					})
+				end
+			end
+		end
+		tujuanProgressLabel = tujuanCard:FindFirstChild("ProgressLabel") :: TextLabel?
 	end
-	tujuanProgressLabel = tujuanCard:WaitForChild("ProgressLabel") :: TextLabel
 
-	local kunciCard = hud:WaitForChild("KunciBuktiCard") :: Frame
-	keyTitleLabel = kunciCard:WaitForChild("KeyTitleLabel") :: TextLabel
-	keyStateLabel = kunciCard:WaitForChild("KeyStateLabel") :: TextLabel
-	evidenceCountLabel = kunciCard:WaitForChild("EvidenceCountLabel") :: TextLabel
+	local kunciCard = hud:FindFirstChild("KunciBuktiCard") :: Frame?
+	if kunciCard then
+		keyTitleLabel = kunciCard:FindFirstChild("KeyTitleLabel") :: TextLabel?
+		keyStateLabel = kunciCard:FindFirstChild("KeyStateLabel") :: TextLabel?
+		evidenceCountLabel = kunciCard:FindFirstChild("EvidenceCountLabel") :: TextLabel?
+	end
 
-	local jCard = hud:WaitForChild("JurnalCard") :: Frame
-	jurnalCard = jCard
-	jurnalMetaLabel = jCard:WaitForChild("JurnalMetaLabel") :: TextLabel
-	jurnalNoteLabel = jCard:WaitForChild("JurnalNoteLabel") :: TextLabel
-	local jListBox = jCard:WaitForChild("JurnalListBox") :: Frame
-	jurnalListLabel = jListBox:WaitForChild("JurnalListLabel") :: TextLabel
+	local jCard = hud:FindFirstChild("JurnalCard") :: Frame?
+	if jCard then
+		jurnalCard = jCard
+		jurnalMetaLabel = jCard:FindFirstChild("JurnalMetaLabel") :: TextLabel?
+		jurnalNoteLabel = jCard:FindFirstChild("JurnalNoteLabel") :: TextLabel?
+		local jListBox = jCard:FindFirstChild("JurnalListBox") :: Frame?
+		if jListBox then
+			jurnalListLabel = jListBox:FindFirstChild("JurnalListLabel") :: TextLabel?
+		end
 
-	local toggleBtn = jCard:WaitForChild("ToggleJurnalBtn") :: TextButton
-	local miniBtn = hud:WaitForChild("OpenJurnalMiniBtn") :: TextButton
+		local toggleBtn = jCard:FindFirstChild("ToggleJurnalBtn") :: TextButton?
+		if toggleBtn then
+			toggleBtn.MouseButton1Click:Connect(function()
+				jurnalCollapsed = true
+				syncJurnalVisibility()
+			end)
+		end
+	end
+
+	local miniBtn = hud:FindFirstChild("OpenJurnalMiniBtn") :: TextButton?
 	openJurnalMiniBtn = miniBtn
-
-	toggleBtn.MouseButton1Click:Connect(function()
-		jurnalCollapsed = true
-		syncJurnalVisibility()
-	end)
-	miniBtn.MouseButton1Click:Connect(function()
-		jurnalCollapsed = false
-		syncJurnalVisibility()
-	end)
+	if miniBtn then
+		miniBtn.MouseButton1Click:Connect(function()
+			jurnalCollapsed = false
+			syncJurnalVisibility()
+		end)
+	end
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if processed then
@@ -154,25 +196,21 @@ local function bindStarterGui()
 		end
 	end)
 
-	local fade = gui:WaitForChild("Shift5CutsceneOverlay") :: Frame
-	fade.Visible = false
-	fadeFrame = fade
-	centerText = fade:WaitForChild("CenterText") :: TextLabel
-	local btn = fade:WaitForChild("CloseBtn") :: TextButton
-	btn.Visible = false
-	closeBtn = btn
-
-	btn.MouseButton1Click:Connect(function()
-		cutsceneSeq += 1
-		restoreCustomCamera()
-		btn.Visible = false
+	local fade = gui:FindFirstChild("Shift5CutsceneOverlay") :: Frame?
+	if fade then
 		fade.Visible = false
-		fade.BackgroundTransparency = 1
-		if centerText then
-			centerText.TextTransparency = 1
+		fadeFrame = fade
+		centerText = fade:FindFirstChild("CenterText") :: TextLabel?
+		local btn = fade:FindFirstChild("CloseBtn") :: TextButton?
+		if btn then
+			btn.Visible = false
+			btn.Text = "Kembali ke Lobby"
+			closeBtn = btn
+			btn.MouseButton1Click:Connect(function()
+				finishEndingOverlay()
+			end)
 		end
-		localPlayer:SetAttribute("Shift5EndingActive", false)
-	end)
+	end
 
 	updateResponsiveHudScale()
 	local camConn: RBXScriptConnection? = nil
@@ -239,18 +277,21 @@ local function playFadeTeleport(message: string, duration: number)
 	end
 end
 
-local function playEndingAndPostCredit(payload: { [string]: any })
+-- Lolos dari Anomali OwO di akhir Shift 5 -> Layar gelap penuh -> Narasi singkat -> Otomatis kembali ke Lobby!
+local function playEscapeFadeToLobby(payload: { [string]: any })
 	local fade = fadeFrame
 	local center = centerText
 	local btn = closeBtn
 	local hud = hudFrame
 	if not (fade and center and btn) then
+		localPlayer:SetAttribute("Shift5EndingActive", false)
 		return
 	end
 
 	cutsceneSeq += 1
 	local mySeq = cutsceneSeq
 
+	AudioController.StopShift5ChaseAudio()
 	localPlayer:SetAttribute("Shift5EndingActive", true)
 	if hud then
 		hud.Visible = false
@@ -259,73 +300,54 @@ local function playEndingAndPostCredit(payload: { [string]: any })
 	fade.Visible = true
 	fade.BackgroundTransparency = 1
 	btn.Visible = false
+	btn.Text = "Kembali ke Lobby"
 	center.TextTransparency = 1
-	tweenProperty(fade, "BackgroundTransparency", 0, 0.8, true)
+
+	-- Layar perlahan menjadi gelap total
+	tweenProperty(fade, "BackgroundTransparency", 0, 0.9, true)
 	if mySeq ~= cutsceneSeq then
 		return
 	end
 
-	-- Adegan 1: Layar Hitam + Narasi Pukul 06:00 WITA
 	local buildingName = tostring(payload.building or "gedung")
-	center.Text = "06:00 WITA\n\nBerkas catatan, rekaman, dan foto dari "
+	center.Text = "06:00 WITA — BERHASIL LOLOS!\n\nSeluruh bukti dari "
 		.. buildingName
-		.. " ditemukan rapi di atas meja Pos Satpam.\n\nNamun petugas jaga Shift 5 tidak pernah tercatat keluar dari gerbang kampus."
-	tweenProperty(center, "TextTransparency", 0, 0.8, true)
-	task.wait(5.0)
-	if mySeq ~= cutsceneSeq then
-		return
-	end
-	tweenProperty(center, "TextTransparency", 1, 0.6, true)
-	if mySeq ~= cutsceneSeq then
-		return
-	end
-
-	-- Adegan 2: Layar Kredit Singkat
-	center.Text = "ITK ANOMALIES — Terima kasih telah bermain."
+		.. " berhasil diamankan sebelum Anomali OwO menangkapmu.\n\nMotor patroli melaju meninggalkan kampus..."
 	tweenProperty(center, "TextTransparency", 0, 0.7, true)
-	task.wait(3.5)
+
+	task.delay(2.0, function()
+		if mySeq == cutsceneSeq and btn then
+			btn.Visible = true
+		end
+	end)
+
+	task.wait(4.2)
 	if mySeq ~= cutsceneSeq then
 		return
 	end
-	tweenProperty(center, "TextTransparency", 1, 0.6, true)
+	tweenProperty(center, "TextTransparency", 1, 0.55, true)
 	if mySeq ~= cutsceneSeq then
 		return
 	end
 
-	-- Adegan 3: Post-Credit Scene (Kamera Scriptable menghadap meja Pos Satpam)
-	local cam = Workspace.CurrentCamera
-	local posCamPos: Vector3 = if typeof(payload.posCamPos) == "Vector3"
-		then payload.posCamPos
-		else (MapWaypoints.LOKET_STAND + Vector3.new(10, 4, -10))
-	local posCamLookAt: Vector3 = if typeof(payload.posCamLookAt) == "Vector3"
-		then payload.posCamLookAt
-		else MapWaypoints.LOKET_LOOK_AT
-
-	if cam then
-		cam.CameraType = Enum.CameraType.Scriptable
-		cam.FieldOfView = 68
-		cam.CFrame = CFrame.lookAt(posCamPos, posCamLookAt)
-	end
-
-	tweenProperty(fade, "BackgroundTransparency", 0.38, 1.0, true)
+	center.Text = "ITK ANOMALIES — SHIFT 5 SELESAI\n\nTerima kasih telah bermain.\nKembali ke Lobby..."
+	tweenProperty(center, "TextTransparency", 0, 0.6, true)
+	task.wait(2.8)
 	if mySeq ~= cutsceneSeq then
 		return
 	end
-	center.Text = "21:55 WITA — POS SATPAM UTAMA ITK\n\nSHIFT 1 — PETUGAS BARU TIBA."
-	tweenProperty(center, "TextTransparency", 0, 0.8, true)
-	task.wait(2.4)
-	if mySeq == cutsceneSeq then
-		btn.Visible = true
-	end
+
+	-- Buka Lobby di balik layar gelap lalu fade-out mulus ke Lobby!
+	finishEndingOverlay()
 end
 
 local function updateTujuanCard(hasKey: boolean, collected: number, total: number, canReturn: boolean, building: string)
-	local roomName = if building == "Gedung B" then "B-102" else "209"
+	local roomName = if building == "Gedung B" then "B-102" else "A-209"
 	local labels = {
 		"Temukan kunci",
 		"Buka ruang " .. roomName,
-		"Kumpulkan bukti",
-		"Kembali ke motor patroli",
+		"Kumpulkan bukti (" .. tostring(collected) .. "/" .. tostring(total) .. ")",
+		"Kabur ke motor patroli",
 	}
 	local doneFlags = {
 		hasKey,
@@ -368,7 +390,7 @@ local function updateTujuanCard(hasKey: boolean, collected: number, total: numbe
 
 	if tujuanProgressLabel then
 		if canReturn then
-			tujuanProgressLabel.Text = string.format("%d / 3 tujuan utama selesai", math.min(3, doneCount))
+			tujuanProgressLabel.Text = "Bukti lengkap — Lari ke Motor Patroli!"
 		else
 			tujuanProgressLabel.Text = string.format("%d / 4 tujuan selesai", doneCount)
 		end
@@ -439,13 +461,28 @@ function Shift5CutsceneController.Init(remotesFolder: Folder)
 				tostring(payload.message or "Menuju lokasi..."),
 				tonumber(payload.duration) or 1.6
 			)
+		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_CHASE_START then
+			-- Mulai lagu "Memory of Me" (auto-loop) + soundboard acak berjeda agak lama
+			AudioController.StartShift5ChaseAudio()
+		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_CHASE_STOP then
+			AudioController.StopShift5ChaseAudio()
+		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_OWO_CAUGHT and type(payload) == "table" then
+			-- Pemain tertangkap Anomali OwO -> Hentikan musik & putar KHUSUS "Sorry ye" + Cutscene!
+			if hudFrame then
+				hudFrame.Visible = false
+			end
+			AudioController.PlayShift5OwOCaughtAudio()
+			local rawNpc: unknown = payload.npcModel
+			local npcModel: Model? = if typeof(rawNpc) == "Instance" and rawNpc:IsA("Model") then rawNpc else nil
+			local dur = tonumber(payload.duration) or 2.4
+			CameraController.PlayAttackCutscene(npcModel, dur)
 		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_FINAL_ALERT then
 			if jurnalNoteLabel then
 				jurnalNoteLabel.TextColor3 = COLOR_ALERT_RED
-				jurnalNoteLabel.Text = "PERINGATAN: Bukti 3/3 lengkap! Segera kembali ke Motor Patroli di pintu masuk!"
+				jurnalNoteLabel.Text = "PERINGATAN: Bukti 3/3 lengkap! Segera lari ke Motor Patroli di pintu masuk!"
 			end
 		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_ENDING and type(payload) == "table" then
-			task.spawn(playEndingAndPostCredit, payload)
+			task.spawn(playEscapeFadeToLobby, payload)
 		end
 	end)
 end
