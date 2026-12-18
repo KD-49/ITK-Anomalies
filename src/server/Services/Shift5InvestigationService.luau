@@ -854,40 +854,66 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 	end
 	owoModel.PrimaryPart = hrp
 
-	-- Matikan semua kolisi & kunci HRP secara kinematik -> 100% TIDAK MUNGKIN nyangkut di meja/kursi/pintu/tangga!
+	-- Konversi seluruh AnimationConstraint -> Motor6D standar R15 & hapus BallSocketConstraint ragdoll
+	-- agar animasi lari R15 berjalan 100% luwes, tidak kaku, dan tidak nyangkut!
 	for _, desc in ipairs(owoModel:GetDescendants()) do
-		if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ProximityPrompt") then
+		if desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ProximityPrompt") or desc:IsA("Highlight") then
+			desc:Destroy()
+		elseif desc:IsA("BallSocketConstraint") then
+			desc:Destroy()
+		elseif desc:IsA("AnimationConstraint") then
+			local a0 = desc.Attachment0
+			local a1 = desc.Attachment1
+			if a0 and a1 and a0.Parent and a1.Parent and a0.Parent:IsA("BasePart") and a1.Parent:IsA("BasePart") then
+				local m6d = Instance.new("Motor6D")
+				m6d.Name = desc.Name
+				m6d.Part0 = a0.Parent
+				m6d.Part1 = a1.Parent
+				m6d.C0 = a0.CFrame
+				m6d.C1 = a1.CFrame
+				m6d.Parent = desc.Parent
+			end
 			desc:Destroy()
 		elseif desc:IsA("BasePart") then
-			desc.CanCollide = false
+			desc.Anchored = false
 			desc.CanTouch = false
 			desc.CanQuery = false
-			desc.Massless = (desc ~= hrp)
-			desc.Anchored = (desc == hrp)
+			if desc == hrp then
+				desc.CanCollide = true
+				desc.Massless = false
+			else
+				desc.CanCollide = false
+				desc.Massless = true
+			end
 		end
 	end
 
-	local hum = owoModel:FindFirstChildOfClass("Humanoid")
-	if hum then
-		hum.PlatformStand = true
-		hum.DisplayName = "Anomali OwO"
-		hum.NameDisplayDistance = 30
-		hum.HealthDisplayDistance = 0
-	end
+	local owoCfg = GameConfig.SHIFT5_OWO
+	local chaseSpeed = if owoCfg then owoCfg.CHASE_SPEED else 20.5
+	local catchDist = if owoCfg then owoCfg.CATCH_DISTANCE else 3.6
+	local catchMaxY = if owoCfg then owoCfg.CATCH_MAX_Y_DIFF else 4.8
+	local graceSec = if owoCfg then owoCfg.START_GRACE_SECONDS else 2.0
+	local caughtDelay = if owoCfg then owoCfg.CAUGHT_TO_GAMEOVER_DELAY else 2.4
 
-	-- Highlight merah tipis agar pemain dapat melihat ancaman OwO di lorong gelap
-	local oldHl = owoModel:FindFirstChild("OwOThreatHighlight")
-	if oldHl then
-		oldHl:Destroy()
+	local hum = owoModel:FindFirstChildOfClass("Humanoid")
+	if not hum then
+		local newHum = Instance.new("Humanoid")
+		newHum.Parent = owoModel
+		hum = newHum
 	end
-	local owoHl = Instance.new("Highlight")
-	owoHl.Name = "OwOThreatHighlight"
-	owoHl.FillColor = Color3.fromRGB(190, 20, 24)
-	owoHl.OutlineColor = Color3.fromRGB(255, 55, 55)
-	owoHl.FillTransparency = 0.78
-	owoHl.OutlineTransparency = 0.15
-	owoHl.Adornee = owoModel
-	owoHl.Parent = owoModel
+	local owoHum = hum :: Humanoid
+	owoHum.WalkSpeed = chaseSpeed
+	owoHum.JumpPower = 52
+	owoHum.AutoRotate = true
+	owoHum.PlatformStand = false
+	owoHum.DisplayName = "Anomali OwO"
+	owoHum.NameDisplayDistance = 30
+	owoHum.HealthDisplayDistance = 0
+	owoHum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	owoHum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+	owoHum:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+	owoHum:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+	owoHum:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
 
 	-- Tentukan posisi spawn OwO di dalam gedung terpilih (cukup jauh dari pintu masuk agar adil)
 	local spawnBase = plan.owoFallbackSpawnPos
@@ -899,32 +925,55 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 		end
 	end
 	spawnBase = clampPositionToBounds(spawnBase, plan.bounds)
+	local hipOffset = if owoHum.HipHeight > 0.5 then (owoHum.HipHeight + hrp.Size.Y * 0.5) else 3.0
 	local spawnSurfaceY = raycastSurfaceY(spawnBase, { owoModel })
-	local owoPos = Vector3.new(spawnBase.X, spawnSurfaceY + 3.0, spawnBase.Z)
-	hrp.CFrame = safeLookAtFlat(owoPos, plan.entrancePos, Vector3.new(0, 0, -1))
+	local owoPos = Vector3.new(spawnBase.X, spawnSurfaceY + hipOffset + 0.5, spawnBase.Z)
+	owoModel:PivotTo(safeLookAtFlat(owoPos, plan.entrancePos, Vector3.new(0, 0, -1)))
 	owoModel.Parent = folder
 	activeOwOModel = owoModel
 
-	-- Ambil sendi R6 untuk animasi lari agresif
-	local torso = owoModel:FindFirstChild("Torso")
-	local rightHip = findMotor6D(torso, "Right Hip")
-	local leftHip = findMotor6D(torso, "Left Hip")
-	local rightShoulder = findMotor6D(torso, "Right Shoulder")
-	local leftShoulder = findMotor6D(torso, "Left Shoulder")
-	local neck = findMotor6D(torso, "Neck")
+	-- Pastikan fisika OwO dikendalikan penuh oleh server tanpa lag/jitter
+	pcall(function()
+		hrp:SetNetworkOwner(nil)
+	end)
 
-	local origRightHipC0 = if rightHip then rightHip.C0 else CFrame.identity
-	local origLeftHipC0 = if leftHip then leftHip.C0 else CFrame.identity
-	local origRightShoulderC0 = if rightShoulder then rightShoulder.C0 else CFrame.identity
-	local origLeftShoulderC0 = if leftShoulder then leftShoulder.C0 else CFrame.identity
-	local origNeckC0 = if neck then neck.C0 else CFrame.identity
+	-- Muat animasi lari resmi R15 melalui Animator (berjalan mulus 60 FPS di Motor6D R15!)
+	local animator = owoHum:FindFirstChildOfClass("Animator")
+	if not animator then
+		local newAnim = Instance.new("Animator")
+		newAnim.Parent = owoHum
+		animator = newAnim
+	end
 
-	local owoCfg = GameConfig.SHIFT5_OWO
-	local chaseSpeed = if owoCfg then owoCfg.CHASE_SPEED else 18.8
-	local catchDist = if owoCfg then owoCfg.CATCH_DISTANCE else 3.6
-	local catchMaxY = if owoCfg then owoCfg.CATCH_MAX_Y_DIFF else 4.8
-	local graceSec = if owoCfg then owoCfg.START_GRACE_SECONDS else 2.0
-	local caughtDelay = if owoCfg then owoCfg.CAUGHT_TO_GAMEOVER_DELAY else 2.4
+	local runTrack: AnimationTrack? = nil
+	local isR6Fallback = (owoHum.RigType == Enum.HumanoidRigType.R6)
+	if not isR6Fallback and animator then
+		local runAnimObj = Instance.new("Animation")
+		runAnimObj.Name = "OwORunAnim"
+		runAnimObj.AnimationId = "rbxassetid://507767714" -- Animasi lari standar R15 Roblox
+		runAnimObj.Parent = owoHum
+		local okLoad, loaded = pcall(function()
+			return (animator :: Animator):LoadAnimation(runAnimObj)
+		end)
+		if okLoad and loaded then
+			loaded.Looped = true
+			loaded.Priority = Enum.AnimationPriority.Action
+			runTrack = loaded
+		end
+	end
+
+	-- Simpan sendi Motor6D untuk animasi lari prosedural cadangan (jika animasi online belum sempat termuat atau rig R6)
+	local joints: { [string]: Motor6D } = {}
+	local origC0: { [string]: CFrame } = {}
+	for _, desc in ipairs(owoModel:GetDescendants()) do
+		if desc:IsA("Motor6D") then
+			joints[desc.Name] = desc
+			origC0[desc.Name] = desc.C0
+		end
+	end
+	local isR15MotorRig = (joints["RightHip"] ~= nil and joints["LeftHip"] ~= nil)
+
+	local hasSpottedPlayer = false
 
 	-- Mulai musik "Memory of Me" + Soundboard acak di client!
 	if cutsceneEvent then
@@ -939,24 +988,33 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 	local runDist = 0
 	local lastLookDir = Vector3.new(0, 0, -1)
 
-	-- Breadcrumb trail pemain + PathfindingService waypoints
+	-- Breadcrumb trail pemain + PathfindingService waypoints (dengan info lompat)
+	type WaypointNode = {
+		pos: Vector3,
+		jump: boolean,
+	}
 	local breadcrumbs: { Vector3 } = {}
-	local activeWaypoints: { Vector3 } = {}
+	local activeWaypoints: { WaypointNode } = {}
 	local activeWaypointIdx = 1
 	local lastPathSuccessAt = 0
 	local lastBreadcrumbAt = 0
+	local lastProgressPos = owoPos
+	local stuckSeconds = 0
+	local lastJumpAt = 0
+	local lastRelocateAt = 0
 
 	local function getTargetPlayerInBuilding(): (Player?, BasePart?)
 		local bestPlr: Player? = nil
 		local bestHrp: BasePart? = nil
 		local bestDist = math.huge
+		local curPos = hrp.Position
 		for _, plr in ipairs(Players:GetPlayers()) do
 			local char = plr.Character
 			local pHum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 			local pHrpInst = if char then char:FindFirstChild("HumanoidRootPart") else nil
 			local pHrp = if pHrpInst and pHrpInst:IsA("BasePart") then pHrpInst else nil
 			if pHrp and (not pHum or pHum.Health > 0) then
-				local d = (pHrp.Position - owoPos).Magnitude
+				local d = (pHrp.Position - curPos).Magnitude
 				if d < bestDist then
 					bestDist = d
 					bestPlr = plr
@@ -967,11 +1025,31 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 		return bestPlr, bestHrp
 	end
 
-	-- Worker Pathfinding Async (tidak memblokir frame Heartbeat)
+	local function hasClearLineOfSight(fromPos: Vector3, toPos: Vector3): boolean
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local excludes: { Instance } = { owoModel }
+		if runtimeFolder then
+			table.insert(excludes, runtimeFolder)
+		end
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr.Character then
+				table.insert(excludes, plr.Character)
+			end
+		end
+		params.FilterDescendantsInstances = excludes
+		params.IgnoreWater = true
+		local origin = fromPos + Vector3.new(0, 1.2, 0)
+		local dest = toPos + Vector3.new(0, 1.2, 0)
+		local hit = Workspace:Raycast(origin, dest - origin, params)
+		return hit == nil
+	end
+
+	-- Worker Pathfinding Async (mengenali dinding, pintu, tangga, dan lantai 1-3!)
 	activeOwOPathThread = task.spawn(function()
 		while isActive and isInBuilding and myToken == sessionToken and not caughtTriggered do
-			task.wait(0.45)
-			if not (isActive and isInBuilding and myToken == sessionToken) or caughtTriggered then
+			task.wait(0.35)
+			if not (isActive and isInBuilding and myToken == sessionToken) or caughtTriggered or not hrp.Parent then
 				break
 			end
 			if os.clock() < chaseStartAt then
@@ -981,22 +1059,24 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 			if targetHrp and targetHrp.Parent then
 				local targetPos = clampPositionToBounds(targetHrp.Position, plan.bounds)
 				local path = PathfindingService:CreatePath({
-					AgentRadius = 1.5,
-					AgentHeight = 5.0,
+					AgentRadius = 1.6,
+					AgentHeight = 5.2,
 					AgentCanJump = true,
 					AgentCanClimb = false,
 					WaypointSpacing = 4.0,
 				})
 				local ok = pcall(function()
-					path:ComputeAsync(owoPos, targetPos)
+					path:ComputeAsync(hrp.Position, targetPos)
 				end)
 				if ok and path.Status == Enum.PathStatus.Success then
 					local rawWps = path:GetWaypoints()
 					if #rawWps >= 2 then
-						local nextList: { Vector3 } = {}
+						local nextList: { WaypointNode } = {}
 						for i = 2, #rawWps do
-							local wpPos = rawWps[i].Position + Vector3.new(0, 3.0, 0)
-							table.insert(nextList, clampPositionToBounds(wpPos, plan.bounds))
+							table.insert(nextList, {
+								pos = clampPositionToBounds(rawWps[i].Position, plan.bounds),
+								jump = (rawWps[i].Action == Enum.PathWaypointAction.Jump),
+							})
 						end
 						activeWaypoints = nextList
 						activeWaypointIdx = 1
@@ -1007,7 +1087,7 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 		end
 	end)
 
-	-- Loop pengejaran per-frame + penjaga batas gedung + cek tertangkap
+	-- Loop pengejaran fisika per-frame + deteksi nyangkut/terjun lantai 2-3 + animasi jalan + cek tertangkap
 	activeOwOChaseConn = RunService.Heartbeat:Connect(function(rawDt: number)
 		if
 			caughtTriggered
@@ -1017,6 +1097,9 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 			or not owoModel.Parent
 			or not hrp.Parent
 		then
+			if runTrack and runTrack.IsPlaying then
+				runTrack:Stop(0.1)
+			end
 			if activeOwOChaseConn then
 				activeOwOChaseConn:Disconnect()
 				activeOwOChaseConn = nil
@@ -1026,6 +1109,7 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 
 		local dt = math.min(rawDt, 0.08)
 		local now = os.clock()
+		owoPos = hrp.Position
 
 		-- 1. Pastikan pemain tetap berada di dalam area gedung terpilih (tidak bisa kabur ke gedung lain)
 		for _, plr in ipairs(Players:GetPlayers()) do
@@ -1041,8 +1125,20 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 			end
 		end
 
+		-- Pastikan OwO juga tetap di dalam batas gedung (jika jatuh keluar map, kembalikan ke lantai pintu masuk)
+		if not isPositionInsideBounds(owoPos, plan.bounds) then
+			local safeY = raycastSurfaceY(plan.owoFallbackSpawnPos, { owoModel })
+			local resetPos = Vector3.new(plan.owoFallbackSpawnPos.X, safeY + hipOffset + 0.5, plan.owoFallbackSpawnPos.Z)
+			owoModel:PivotTo(CFrame.new(resetPos))
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			owoPos = resetPos
+		end
+
 		-- Jeda singkat di awal agar pemain siap
 		if now < chaseStartAt then
+			if runTrack and runTrack.IsPlaying then
+				runTrack:Stop(0.15)
+			end
 			return
 		end
 
@@ -1053,99 +1149,212 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 
 		local targetPlayerPos = clampPositionToBounds(targetHrp.Position, plan.bounds)
 
-		-- 2. Rekam breadcrumb jalur pemain (dijamin melewati pintu & tangga secara akurat!)
+		-- 2. Rekam breadcrumb jalur pemain (melewati pintu, tangga, maupun titik terjun lantai 2/3!)
 		if (now - lastBreadcrumbAt) >= 0.14 then
 			lastBreadcrumbAt = now
 			local lastBc = breadcrumbs[#breadcrumbs]
 			if not lastBc or (targetPlayerPos - lastBc).Magnitude >= 2.8 then
 				table.insert(breadcrumbs, targetPlayerPos)
-				if #breadcrumbs > 90 then
+				if #breadcrumbs > 100 then
 					table.remove(breadcrumbs, 1)
 				end
 			end
 		end
 
 		-- Hapus breadcrumb yang sudah dilewati OwO
-		while #breadcrumbs > 0 and (breadcrumbs[1] - owoPos).Magnitude <= 4.5 do
+		while #breadcrumbs > 0 and (breadcrumbs[1] - owoPos).Magnitude <= 5.0 do
 			table.remove(breadcrumbs, 1)
 		end
 
-		-- 3. Pilih titik tujuan terbaik (Layer 1: Pathfinding -> Layer 2: Breadcrumb -> Layer 3: Langsung ke pemain)
+		-- 3. Pilih titik tujuan terbaik dengan pengecekan dinding (Line-of-Sight) & lantai!
 		local goalPos = targetPlayerPos
+		local shouldJump = false
 		local directFlatDist = Vector3.new(targetPlayerPos.X - owoPos.X, 0, targetPlayerPos.Z - owoPos.Z).Magnitude
 		local directDy = math.abs(targetPlayerPos.Y - owoPos.Y)
+		local clearSight = (directFlatDist <= 22 and directDy <= 4.5 and hasClearLineOfSight(owoPos, targetPlayerPos))
 
-		if directFlatDist <= 14 and directDy <= 4.0 then
-			-- Sangat dekat di lantai yang sama: langsung kejar pemain tanpa ragu
+		if clearSight then
+			-- Terlihat langsung tanpa halangan dinding di lantai yang sama: langsung kejar!
 			goalPos = targetPlayerPos
 		elseif (now - lastPathSuccessAt) <= 1.8 and activeWaypointIdx <= #activeWaypoints then
-			while activeWaypointIdx < #activeWaypoints and (activeWaypoints[activeWaypointIdx] - owoPos).Magnitude <= 3.5 do
-				activeWaypointIdx += 1
+			while activeWaypointIdx < #activeWaypoints do
+				local wp = activeWaypoints[activeWaypointIdx]
+				local wpFlat = Vector3.new(wp.pos.X - owoPos.X, 0, wp.pos.Z - owoPos.Z).Magnitude
+				local wpDy = math.abs(wp.pos.Y - owoPos.Y)
+				if wpFlat <= 3.6 and wpDy <= 4.5 then
+					activeWaypointIdx += 1
+				else
+					break
+				end
 			end
-			goalPos = activeWaypoints[activeWaypointIdx] or targetPlayerPos
+			local curWp = activeWaypoints[activeWaypointIdx]
+			if curWp then
+				goalPos = curWp.pos
+				shouldJump = curWp.jump
+			else
+				goalPos = targetPlayerPos
+			end
 		elseif #breadcrumbs > 0 then
+			-- Jika pathfinding gagal (misal pemain baru terjun dari lantai 2/3), ikuti jejak breadcrumb pemain!
 			goalPos = breadcrumbs[1]
-		end
-
-		-- 4. Gerakkan OwO dengan kecepatan > pemain secara mulus & anti-nyangkut
-		local delta = goalPos - owoPos
-		local dist3D = delta.Magnitude
-		if dist3D > 0.05 then
-			local step = math.min(dist3D, chaseSpeed * dt)
-			local dir3D = delta / dist3D
-			local nextPos = owoPos + dir3D * step
-
-			-- Snap Y halus ke lantai saat di permukaan datar, tetap mulus saat naik/turun tangga
-			local floorY = raycastSurfaceY(Vector3.new(nextPos.X, nextPos.Y + 1.2, nextPos.Z), { owoModel })
-			local targetHrpY = floorY + 3.0
-			if math.abs(targetHrpY - nextPos.Y) <= 5.5 then
-				nextPos = Vector3.new(nextPos.X, nextPos.Y + (targetHrpY - nextPos.Y) * math.clamp(dt * 12, 0, 1), nextPos.Z)
-			end
-
-			owoPos = clampPositionToBounds(nextPos, plan.bounds)
-			runDist += step
-
-			local flatDir = Vector3.new(dir3D.X, 0, dir3D.Z)
-			if flatDir.Magnitude > 0.01 then
-				lastLookDir = flatDir.Unit
+			if (owoPos.Y - targetPlayerPos.Y) >= 6.0 and (now - lastJumpAt) >= 1.2 then
+				-- Pemain di lantai lebih bawah: lompat melewati tepi/pagar jika mendekati jejak terjun!
+				shouldJump = true
 			end
 		end
 
-		-- 5. Animasi lari agresif R6
-		local runPhase = runDist * 1.95
-		local legSwing = math.sin(runPhase) * math.rad(52)
-		local armSwing = math.rad(82) + math.sin(runPhase * 1.15) * math.rad(22)
-		local bodyBob = math.abs(math.cos(runPhase)) * 0.14
-
-		if rightHip then
-			rightHip.C0 = origRightHipC0 * CFrame.Angles(0, 0, legSwing)
-		end
-		if leftHip then
-			leftHip.C0 = origLeftHipC0 * CFrame.Angles(0, 0, legSwing)
-		end
-		if rightShoulder then
-			rightShoulder.C0 = origRightShoulderC0 * CFrame.Angles(0, 0, armSwing)
-		end
-		if leftShoulder then
-			leftShoulder.C0 = origLeftShoulderC0 * CFrame.Angles(0, 0, -armSwing)
-		end
-		if neck then
-			local tilt = math.sin(now * 14) * math.rad(10)
-			neck.C0 = origNeckC0 * CFrame.Angles(math.rad(-8), tilt, math.rad(14))
+		-- 4. Gerakkan OwO dengan Humanoid:MoveTo (fisika nyata, mengenali dinding, tangga & gravitasi!)
+		owoHum.WalkSpeed = chaseSpeed
+		owoHum:MoveTo(goalPos)
+		if shouldJump and (now - lastJumpAt) >= 0.85 then
+			lastJumpAt = now
+			owoHum.Jump = true
 		end
 
-		hrp.CFrame = safeLookAtFlat(
-			Vector3.new(owoPos.X, owoPos.Y + bodyBob, owoPos.Z),
-			owoPos + lastLookDir,
-			lastLookDir
-		)
+		local vel = hrp.AssemblyLinearVelocity
+		local horizSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+		if horizSpeed > 0.5 then
+			lastLookDir = Vector3.new(vel.X, 0, vel.Z).Unit
+			runDist += horizSpeed * dt
+		end
 
-		-- 6. Cek apakah OwO berhasil menangkap pemain!
+		-- 5. Anti-Nyangkut Cerdas (termasuk saat pemain terjun mendadak dari lantai 2/3 melewati pagar!)
+		local movedFromProgress = (owoPos - lastProgressPos).Magnitude
+		if movedFromProgress >= 2.2 then
+			lastProgressPos = owoPos
+			stuckSeconds = 0
+		else
+			stuckSeconds += dt
+			if stuckSeconds >= 1.1 and (now - lastJumpAt) >= 0.95 then
+				lastJumpAt = now
+				owoHum.Jump = true
+				-- Lewati waypoint yang terhalang / buang breadcrumb lama agar tidak terus menabrak tembok
+				if activeWaypointIdx < #activeWaypoints then
+					activeWaypointIdx += 1
+				elseif #breadcrumbs > 1 then
+					table.remove(breadcrumbs, 1)
+				end
+			end
+			if stuckSeconds >= 2.6 and (now - lastRelocateAt) >= 3.5 then
+				lastRelocateAt = now
+				stuckSeconds = 0
+				-- Cari titik lantai valid dari jejak pemain yang berjarak aman (14..32 stud dari pemain) agar OwO turun/pindah lantai dengan adil!
+				local chosenReloc: Vector3? = nil
+				for i = #breadcrumbs, 1, -1 do
+					local bc = breadcrumbs[i]
+					local dToPlr = (bc - targetPlayerPos).Magnitude
+					if dToPlr >= 14 and dToPlr <= 34 then
+						chosenReloc = bc
+						break
+					end
+				end
+				if not chosenReloc and #breadcrumbs > 0 then
+					chosenReloc = breadcrumbs[1]
+				end
+				if chosenReloc then
+					local floorY = raycastSurfaceY(chosenReloc, { owoModel })
+					local relocPos = clampPositionToBounds(
+						Vector3.new(chosenReloc.X, floorY + hipOffset + 0.5, chosenReloc.Z),
+						plan.bounds
+					)
+					owoModel:PivotTo(safeLookAtFlat(relocPos, targetPlayerPos, lastLookDir))
+					hrp.AssemblyLinearVelocity = Vector3.zero
+					lastProgressPos = relocPos
+					owoPos = relocPos
+				end
+			end
+		end
+
+		-- Cek pertama kali OwO melihat / mendekati pemain -> teriak "Hey antek-antek asing!"
+		if not hasSpottedPlayer and directFlatDist <= 58 and directDy <= 8.5 then
+			hasSpottedPlayer = true
+			if cutsceneEvent then
+				cutsceneEvent:FireAllClients(RemoteNames.CUTSCENE.SHIFT5_OWO_SPOTTED, {
+					building = plan.building,
+				})
+			end
+		end
+
+		-- 6. Sinkronkan animasi LARI OwO berdasarkan kecepatan gerak nyata!
+		local animLoaded = (runTrack ~= nil and runTrack.Length > 0)
+		if runTrack and animLoaded then
+			if horizSpeed > 0.8 then
+				if not runTrack.IsPlaying then
+					runTrack:Play(0.12, 1.0, 1.45)
+				end
+				runTrack:AdjustSpeed(math.clamp(horizSpeed / 12.5, 1.05, 1.85))
+			else
+				if runTrack.IsPlaying then
+					runTrack:Stop(0.18)
+				end
+			end
+		else
+			-- Mulai track di background agar otomatis mengambil alih begitu selesai load
+			if runTrack and not runTrack.IsPlaying and horizSpeed > 0.8 then
+				runTrack:Play(0.12, 1.0, 1.45)
+			end
+			-- Sementara itu, jalankan animasi LARI prosedural penuh (lutut menekuk, badan condong ke depan, tangan mengayun cepat!)
+			local runPhase = runDist * 1.65
+			if isR15MotorRig and horizSpeed > 0.8 then
+				local legStride = math.sin(runPhase) * math.rad(58)
+				local rKneeBend = -math.max(0, math.sin(runPhase - 0.45)) * math.rad(72)
+				local lKneeBend = -math.max(0, math.sin(runPhase + math.pi - 0.45)) * math.rad(72)
+				local rArmSwing = -math.sin(runPhase) * math.rad(56)
+				local lArmSwing = math.sin(runPhase) * math.rad(56)
+				if joints["RightHip"] then
+					joints["RightHip"].C0 = origC0["RightHip"] * CFrame.Angles(legStride, 0, 0)
+				end
+				if joints["LeftHip"] then
+					joints["LeftHip"].C0 = origC0["LeftHip"] * CFrame.Angles(-legStride, 0, 0)
+				end
+				if joints["RightKnee"] then
+					joints["RightKnee"].C0 = origC0["RightKnee"] * CFrame.Angles(rKneeBend, 0, 0)
+				end
+				if joints["LeftKnee"] then
+					joints["LeftKnee"].C0 = origC0["LeftKnee"] * CFrame.Angles(lKneeBend, 0, 0)
+				end
+				if joints["RightShoulder"] then
+					joints["RightShoulder"].C0 = origC0["RightShoulder"] * CFrame.Angles(rArmSwing, 0, math.rad(-6))
+				end
+				if joints["LeftShoulder"] then
+					joints["LeftShoulder"].C0 = origC0["LeftShoulder"] * CFrame.Angles(lArmSwing, 0, math.rad(6))
+				end
+				if joints["RightElbow"] then
+					joints["RightElbow"].C0 = origC0["RightElbow"] * CFrame.Angles(math.rad(68), 0, 0)
+				end
+				if joints["LeftElbow"] then
+					joints["LeftElbow"].C0 = origC0["LeftElbow"] * CFrame.Angles(math.rad(68), 0, 0)
+				end
+				if joints["Waist"] then
+					joints["Waist"].C0 = origC0["Waist"] * CFrame.Angles(math.rad(-14), math.sin(runPhase) * math.rad(8), 0)
+				end
+			elseif isR6Fallback and horizSpeed > 0.8 then
+				local legSwing = math.sin(runPhase) * math.rad(58)
+				local armSwing = math.rad(82) + math.sin(runPhase * 1.15) * math.rad(28)
+				if joints["Right Hip"] then
+					joints["Right Hip"].C0 = origC0["Right Hip"] * CFrame.Angles(0, 0, legSwing)
+				end
+				if joints["Left Hip"] then
+					joints["Left Hip"].C0 = origC0["Left Hip"] * CFrame.Angles(0, 0, legSwing)
+				end
+				if joints["Right Shoulder"] then
+					joints["Right Shoulder"].C0 = origC0["Right Shoulder"] * CFrame.Angles(0, 0, armSwing)
+				end
+				if joints["Left Shoulder"] then
+					joints["Left Shoulder"].C0 = origC0["Left Shoulder"] * CFrame.Angles(0, 0, -armSwing)
+				end
+			end
+		end
+
+		-- 7. Cek apakah OwO berhasil menangkap pemain!
 		local pNow = targetHrp.Position
 		local catchFlatDist = Vector3.new(pNow.X - owoPos.X, 0, pNow.Z - owoPos.Z).Magnitude
 		local catchYDiff = math.abs(pNow.Y - owoPos.Y)
 		if catchFlatDist <= catchDist and catchYDiff <= catchMaxY then
 			caughtTriggered = true
+			if runTrack and runTrack.IsPlaying then
+				runTrack:Stop(0.1)
+			end
 			if activeOwOChaseConn then
 				activeOwOChaseConn:Disconnect()
 				activeOwOChaseConn = nil
@@ -1166,8 +1375,10 @@ local function startOwOChase(plan: BuildingPlan, myToken: number)
 			else
 				frontDir = frontDir.Unit
 			end
+			hrp.Anchored = true
+			hrp.AssemblyLinearVelocity = Vector3.zero
 			local caughtPos = pNow + frontDir * 2.2
-			hrp.CFrame = safeLookAtFlat(caughtPos, pNow, -frontDir)
+			owoModel:PivotTo(safeLookAtFlat(caughtPos, pNow, -frontDir))
 
 			if cutsceneEvent then
 				cutsceneEvent:FireAllClients(RemoteNames.CUTSCENE.SHIFT5_OWO_CAUGHT, {

@@ -43,18 +43,6 @@ local MapWaypoints = {
 	GEDUNG_A_MOTOR_PARK = Vector3.new(-933.5, 54.0, 62.0),
 	GEDUNG_B_ENTRANCE = Vector3.new(-942.0, 38.0, -96.0),
 	GEDUNG_B_MOTOR_PARK = Vector3.new(-931.5, 38.0, -82.0),
-	BUILDING_CCTV_FALLBACKS = {
-		{
-			building = "Gedung A",
-			displayName = "CCTV 6 — Teras & Lobby Gedung A",
-			cframe = CFrame.lookAt(Vector3.new(-940.35, 67.41, 59.42), Vector3.new(-945.18, 55.0, 143.32)),
-		},
-		{
-			building = "Gedung B",
-			displayName = "CCTV 7 — Teras & Atrium Gedung B",
-			cframe = CFrame.lookAt(Vector3.new(-933.74, 51.41, -64.81), Vector3.new(-1027.0, 40.0, -125.0)),
-		},
-	},
 }
 
 return MapWaypoints

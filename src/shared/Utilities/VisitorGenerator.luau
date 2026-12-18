@@ -64,6 +64,7 @@ export type ClientVisitorProfile = {
 	card: ClientCardData?,
 	relatedDormCode: string?,
 	cctvHintText: string?,
+	cctvBlackBody: boolean?,
 }
 
 export type ShiftAsramaRecord = {
@@ -156,6 +157,7 @@ export type VisitorProfile = {
 	consequenceIfAccepted: "None" | "WeirdEvent" | "KurirDrain" | "BlackoutTrigger" | "JumpscareKill",
 	causesCctvGlitch: boolean?,
 	cctvHintText: string?,
+	cctvBlackBody: boolean?,
 	explanation: string,
 }
 
@@ -753,7 +755,9 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 			isAnomaly = true,
 			anomalyType = "Mahasigma",
 			consequenceIfAccepted = "WeirdEvent",
-			explanation = "Anomali Mahasigma: NIM (11231099) & Prodi (Teknik Mesin) tidak cocok dengan komputer (11231019 - Informatika), tidak memiliki logo transparan di kartu, dan berubah saat dibuka ulang.",
+			cctvBlackBody = true,
+			cctvHintText = "[CCTV 1]: Tubuh pengunjung tampak hitam pekat seluruh badan di rekaman kamera!",
+			explanation = "Anomali Mahasigma: NIM (11231099) & Prodi (Teknik Mesin) tidak cocok dengan komputer (11231019 - Informatika), tidak memiliki logo transparan di kartu, berubah saat dibuka ulang, dan tampak hitam satu badan di CCTV.",
 		}
 	elseif pick == 2 then
 		local r = CampusDatabase.PenghuniAsrama[2]
@@ -795,7 +799,9 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 			isAnomaly = true,
 			anomalyType = "Mimic",
 			consequenceIfAccepted = "JumpscareKill",
-			explanation = "Anomali Mimic: Di komputer & saat nomor 201 (Kamar B-201) ditelepon, Nadia Putri yang asli sedang berada di dalam kamarnya sejak pukul 20:00!",
+			cctvBlackBody = true,
+			cctvHintText = "[CCTV 1]: Sosok di depan loket terlihat hitam pekat satu badan di kamera pengawas!",
+			explanation = "Anomali Mimic: Di komputer & saat nomor 201 (Kamar B-201) ditelepon, Nadia Putri yang asli sedang berada di dalam kamarnya sejak pukul 20:00, serta tampak hitam satu badan di CCTV!",
 		}
 	elseif pick == 3 then
 		return {
@@ -876,8 +882,9 @@ function VisitorGenerator.CreateAnomalyVisitor(index: number): VisitorProfile
 			isAnomaly = true,
 			anomalyType = "The Void",
 			consequenceIfAccepted = "WeirdEvent",
-			cctvHintText = "⚠️ [CCTV 1]: Bayangan pengunjung di loket tampak berlipat ganda & memanjang tidak wajar!",
-			explanation = "Anomali The Void: Mengeluarkan 3 kartu identitas sekaligus dan terdeteksi bayangan hitam tidak wajar pada CCTV 1.",
+			cctvBlackBody = true,
+			cctvHintText = "[CCTV 1]: Tubuh pengunjung tampak hitam pekat satu badan dengan bayangan berlipat ganda!",
+			explanation = "Anomali The Void: Mengeluarkan 3 kartu identitas sekaligus dan terdeteksi hitam satu badan pada CCTV 1.",
 		}
 	elseif pick == 5 then
 		return {
@@ -1338,6 +1345,7 @@ function VisitorGenerator.SanitizeForClient(v: VisitorProfile, includeCard: bool
 		card = cardCopy,
 		relatedDormCode = v.relatedDormCode,
 		cctvHintText = v.cctvHintText,
+		cctvBlackBody = v.cctvBlackBody,
 	}
 end
 

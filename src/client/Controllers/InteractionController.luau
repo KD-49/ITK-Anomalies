@@ -8,10 +8,12 @@
 -- 5. Menjembatani pengiriman aksi Client ke Server melalui RemoteEvent.
 
 local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
 local RemoteNames = require(Shared:WaitForChild("Constants"):WaitForChild("RemoteNames"))
 
 local CameraController = require(script.Parent:WaitForChild("CameraController"))
@@ -20,6 +22,19 @@ local UIController = require(script.Parent:WaitForChild("UIController"))
 local InteractionController = {}
 
 local actionEvent: RemoteEvent? = nil
+local isSprinting = false
+
+local function applyPlayerSprintSpeed(sprinting: boolean)
+	isSprinting = sprinting
+	local plr = Players.LocalPlayer
+	local char = if plr then plr.Character else nil
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+	if hum and hum.WalkSpeed > 0 then
+		local walkSpd = (GameConfig.SHIFT5_OWO and GameConfig.SHIFT5_OWO.PLAYER_WALK_SPEED) or 16
+		local sprintSpd = (GameConfig.SHIFT5_OWO and GameConfig.SHIFT5_OWO.PLAYER_SPRINT_SPEED) or 23.5
+		hum.WalkSpeed = if sprinting then sprintSpd else walkSpd
+	end
+end
 
 local HOTBAR_KEYCODES: { [Enum.KeyCode]: number } = {
 	[Enum.KeyCode.One] = 1,
@@ -75,7 +90,9 @@ function InteractionController.Init(remotesFolder: Folder)
 		if processed then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.LeftShift or input.KeyCode == Enum.KeyCode.RightShift then
+		if input.KeyCode == Enum.KeyCode.LeftShift then
+			applyPlayerSprintSpeed(true)
+		elseif input.KeyCode == Enum.KeyCode.RightShift or input.KeyCode == Enum.KeyCode.LeftAlt then
 			CameraController.ToggleFreeCursor()
 		elseif input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.Backspace then
 			UIController.CloseAllPanels()
@@ -96,6 +113,12 @@ function InteractionController.Init(remotesFolder: Folder)
 			if slotIdx then
 				UIController.ToggleEquipSlot(slotIdx)
 			end
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.LeftShift and isSprinting then
+			applyPlayerSprintSpeed(false)
 		end
 	end)
 end

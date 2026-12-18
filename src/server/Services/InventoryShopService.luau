@@ -356,21 +356,25 @@ function InventoryShopService.DrinkWaterFromDispenser(): (boolean, string)
 	return true, lastFeedbackMessage
 end
 
--- Konfirmasi pembelian Kopi di Mesin Kopi Pos Satpam (Wajib bayar menggunakan Robux)
+-- Konfirmasi pembelian Kopi di Mesin Kopi Pos Satpam (Wajib bayar menggunakan Robux -> masuk ke inventori dulu!)
 function InventoryShopService.InteractCoffeeMachineRobux(player: Player): (boolean, string)
+	if not findFirstEmptySlot() then
+		setFeedbackInternal(string.format(
+			"Inventori penuh (%d/%d)! Kosongkan slot sebelum membeli Kopi.",
+			MAX_SLOTS,
+			MAX_SLOTS
+		))
+		return false, lastFeedbackMessage
+	end
 	local productId = GameConfig.FACILITY.COFFEE_ROBUX_PRODUCT_ID
 	if productId and productId > 0 then
 		pcall(function()
 			MarketplaceService:PromptProductPurchase(player, productId)
 		end)
-		setFeedbackInternal(string.format(
-			"Membuka pembayaran Roblox (%d Robux) untuk Kopi Ekspres (+35%% Sanity)...",
-			GameConfig.FACILITY.COFFEE_ROBUX_PRICE
-		))
-		return true, lastFeedbackMessage
+		return true, ""
 	end
 	setFeedbackInternal(string.format(
-		"Pembelian gagal: Kopi Mesin Pos wajib dibeli dengan %d Robux (Developer Product belum aktif). Ambil Air Putih gratis di Dispenser atau beli di Toko!",
+		"Kopi Mesin Pos memerlukan %d Robux (Developer Product belum aktif).",
 		GameConfig.FACILITY.COFFEE_ROBUX_PRICE
 	))
 	return false, lastFeedbackMessage
@@ -420,8 +424,14 @@ function InventoryShopService.GrantVerifiedRobuxPurchase(playerId: number, produ
 		if type(purchaseId) == "string" and purchaseId ~= "" then
 			processedReceipts[purchaseId] = true
 		end
-		SanityService.AddSanity(GameConfig.ITEMS.Kopi.sanityRestore)
-		setFeedbackInternal("[ROBUX] Kopi Ekspres berhasil dibeli (+35% Sanity)!")
+		local emp = findFirstEmptySlot()
+		if emp then
+			inventorySlots[emp] = "Kopi"
+			setFeedbackInternal(string.format("Kopi Hitam masuk ke Slot %d inventori!", emp))
+		else
+			SanityService.AddSanity(GameConfig.ITEMS.Kopi.sanityRestore)
+			setFeedbackInternal("Inventori penuh, Kopi langsung diminum (+35% Sanity)!")
+		end
 		return true
 	elseif productId > 0 and productId == GameConfig.FACILITY.PENTUNGAN_ROBUX_PRODUCT_ID then
 		if type(purchaseId) == "string" and purchaseId ~= "" then
@@ -531,8 +541,7 @@ function InventoryShopService.UseEquippedItem(): (boolean, string)
 	end
 
 	if itemId == "Pentungan" then
-		setFeedbackInternal("Pentungan diayunkan! Tahan di tangan atau ayunkan saat Anomali Agresif mengejar.")
-		return true, lastFeedbackMessage
+		return true, ""
 	end
 
 	-- Habiskan 1 slot item yang sedang dipegang (tidak menumpuk)

@@ -24,6 +24,7 @@ local RemoteNames = {
 		SHIFT5_FINAL_ALERT = "Shift5FinalAlert",
 		SHIFT5_ENDING = "Shift5Ending",
 		SHIFT5_CHASE_START = "Shift5ChaseStart",
+		SHIFT5_OWO_SPOTTED = "Shift5OwOSpotted",
 		SHIFT5_OWO_CAUGHT = "Shift5OwOCaught",
 		SHIFT5_CHASE_STOP = "Shift5ChaseStop",
 	},

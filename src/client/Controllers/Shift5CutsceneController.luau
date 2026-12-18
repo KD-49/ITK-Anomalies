@@ -44,6 +44,8 @@ type ObjRow = {
 	icon: TextLabel,
 	text: TextLabel,
 }
+local tujuanCard: Frame? = nil
+local kunciCard: Frame? = nil
 local objRows: { ObjRow } = {}
 local tujuanProgressLabel: TextLabel? = nil
 
@@ -56,7 +58,9 @@ local jurnalMetaLabel: TextLabel? = nil
 local jurnalNoteLabel: TextLabel? = nil
 local jurnalListLabel: TextLabel? = nil
 local openJurnalMiniBtn: TextButton? = nil
-local jurnalCollapsed = false
+local jurnalOpen = false
+local tujuanVisible = true
+local investigationActive = false
 
 local fadeFrame: Frame? = nil
 local centerText: TextLabel? = nil
@@ -78,13 +82,38 @@ local function updateResponsiveHudScale()
 	end
 end
 
-local function syncJurnalVisibility()
+local function syncShift5CardsVisibility()
+	if not investigationActive then
+		if jurnalCard then
+			jurnalCard.Visible = false
+		end
+		if tujuanCard then
+			tujuanCard.Visible = false
+		end
+		if kunciCard then
+			kunciCard.Visible = false
+		end
+		if openJurnalMiniBtn then
+			openJurnalMiniBtn.Visible = false
+		end
+		return
+	end
+
+	-- Saat Jurnal Penyelidikan terbuka di tengah layar, sembunyikan Tujuan (kanan) & Kunci (kiri)
+	-- Begitu Jurnal ditutup, munculkan Tujuan di kanan (lokasi checklist) & Kunci/Bukti di kiri!
 	if jurnalCard then
-		jurnalCard.Visible = not jurnalCollapsed
+		jurnalCard.Visible = jurnalOpen
+	end
+	if tujuanCard then
+		tujuanCard.Visible = (not jurnalOpen) and tujuanVisible
+	end
+	if kunciCard then
+		kunciCard.Visible = not jurnalOpen
 	end
 	if openJurnalMiniBtn then
-		openJurnalMiniBtn.Visible = jurnalCollapsed
+		openJurnalMiniBtn.Visible = not jurnalOpen
 	end
+	CameraController.SetCursorPanelForcedFree(jurnalOpen)
 end
 
 local function finishEndingOverlay()
@@ -132,11 +161,12 @@ local function bindStarterGui()
 	hud.Visible = false
 	hudFrame = hud
 
-	local tujuanCard = hud:FindFirstChild("TujuanCard") :: Frame?
+	local tCard = hud:FindFirstChild("TujuanCard") :: Frame?
+	tujuanCard = tCard
 	objRows = {}
-	if tujuanCard then
+	if tCard then
 		for i = 1, 4 do
-			local row = tujuanCard:FindFirstChild("Obj" .. tostring(i)) :: Frame?
+			local row = tCard:FindFirstChild("Obj" .. tostring(i)) :: Frame?
 			if row then
 				local ic = row:FindFirstChild("IconLabel") :: TextLabel?
 				local tx = row:FindFirstChild("TextLabel") :: TextLabel?
@@ -148,14 +178,22 @@ local function bindStarterGui()
 				end
 			end
 		end
-		tujuanProgressLabel = tujuanCard:FindFirstChild("ProgressLabel") :: TextLabel?
+		tujuanProgressLabel = tCard:FindFirstChild("ProgressLabel") :: TextLabel?
+		local closeTujuanBtn = tCard:FindFirstChild("CloseTujuanBtn") :: TextButton?
+		if closeTujuanBtn then
+			closeTujuanBtn.MouseButton1Click:Connect(function()
+				tujuanVisible = false
+				syncShift5CardsVisibility()
+			end)
+		end
 	end
 
-	local kunciCard = hud:FindFirstChild("KunciBuktiCard") :: Frame?
-	if kunciCard then
-		keyTitleLabel = kunciCard:FindFirstChild("KeyTitleLabel") :: TextLabel?
-		keyStateLabel = kunciCard:FindFirstChild("KeyStateLabel") :: TextLabel?
-		evidenceCountLabel = kunciCard:FindFirstChild("EvidenceCountLabel") :: TextLabel?
+	local kCard = hud:FindFirstChild("KunciBuktiCard") :: Frame?
+	kunciCard = kCard
+	if kCard then
+		keyTitleLabel = kCard:FindFirstChild("KeyTitleLabel") :: TextLabel?
+		keyStateLabel = kCard:FindFirstChild("KeyStateLabel") :: TextLabel?
+		evidenceCountLabel = kCard:FindFirstChild("EvidenceCountLabel") :: TextLabel?
 	end
 
 	local jCard = hud:FindFirstChild("JurnalCard") :: Frame?
@@ -168,12 +206,19 @@ local function bindStarterGui()
 			jurnalListLabel = jListBox:FindFirstChild("JurnalListLabel") :: TextLabel?
 		end
 
+		local function closeJurnalAndShowObjectives()
+			jurnalOpen = false
+			tujuanVisible = true
+			syncShift5CardsVisibility()
+		end
+
 		local toggleBtn = jCard:FindFirstChild("ToggleJurnalBtn") :: TextButton?
 		if toggleBtn then
-			toggleBtn.MouseButton1Click:Connect(function()
-				jurnalCollapsed = true
-				syncJurnalVisibility()
-			end)
+			toggleBtn.MouseButton1Click:Connect(closeJurnalAndShowObjectives)
+		end
+		local closeJurnalBtn = jCard:FindFirstChild("CloseJurnalBtn") :: TextButton?
+		if closeJurnalBtn then
+			closeJurnalBtn.MouseButton1Click:Connect(closeJurnalAndShowObjectives)
 		end
 	end
 
@@ -181,18 +226,29 @@ local function bindStarterGui()
 	openJurnalMiniBtn = miniBtn
 	if miniBtn then
 		miniBtn.MouseButton1Click:Connect(function()
-			jurnalCollapsed = false
-			syncJurnalVisibility()
+			jurnalOpen = true
+			syncShift5CardsVisibility()
 		end)
 	end
+
+	-- Tombol catatan (ChecklistIconBtn) di kanan atas HUD akan membuka/menutup TujuanCard saat Shift 5 aktif!
+	localPlayer:GetAttributeChangedSignal("Shift5TujuanToggleSeq"):Connect(function()
+		if investigationActive and not jurnalOpen then
+			tujuanVisible = not tujuanVisible
+			syncShift5CardsVisibility()
+		end
+	end)
 
 	UserInputService.InputBegan:Connect(function(input: InputObject, processed: boolean)
 		if processed then
 			return
 		end
-		if input.KeyCode == Enum.KeyCode.J and hudFrame and hudFrame.Visible then
-			jurnalCollapsed = not jurnalCollapsed
-			syncJurnalVisibility()
+		if input.KeyCode == Enum.KeyCode.J and investigationActive then
+			jurnalOpen = not jurnalOpen
+			if not jurnalOpen then
+				tujuanVisible = true
+			end
+			syncShift5CardsVisibility()
 		end
 	end)
 
@@ -373,15 +429,15 @@ local function updateTujuanCard(hasKey: boolean, collected: number, total: numbe
 		if row then
 			row.text.Text = labels[i]
 			if doneFlags[i] then
-				row.icon.Text = "✓"
+				row.icon.Text = "[v]"
 				row.icon.TextColor3 = COLOR_GOLD
 				row.text.TextColor3 = COLOR_WHITE
 			elseif i == activeIndex then
-				row.icon.Text = "›"
+				row.icon.Text = ">"
 				row.icon.TextColor3 = COLOR_GOLD
 				row.text.TextColor3 = COLOR_WHITE
 			else
-				row.icon.Text = "○"
+				row.icon.Text = "-"
 				row.icon.TextColor3 = COLOR_MUTED_ICON
 				row.text.TextColor3 = COLOR_MUTED
 			end
@@ -415,9 +471,15 @@ function Shift5CutsceneController.Init(remotesFolder: Folder)
 
 			local isEnding = localPlayer:GetAttribute("Shift5EndingActive") == true
 			local isActive = (payload.active == true) and not isEnding
+			investigationActive = isActive
+			localPlayer:SetAttribute("Shift5InvestigationActive", isActive)
 			hud.Visible = isActive
 			if isActive then
-				syncJurnalVisibility()
+				if payload.openReportModal == true then
+					jurnalOpen = true
+					tujuanVisible = true
+				end
+				syncShift5CardsVisibility()
 				local building = tostring(payload.building or "Gedung A")
 				local hasKey = payload.hasKey == true
 				local canReturn = payload.canReturnToMotor == true
@@ -446,28 +508,49 @@ function Shift5CutsceneController.Init(remotesFolder: Folder)
 					jurnalNoteLabel.TextColor3 = if canReturn then COLOR_ALERT_RED else COLOR_INK_DARK
 				end
 				if jurnalListLabel then
-					jurnalListLabel.Text = string.format(
-						"01  %s (%s)\n02  Bukti terkumpul: %d / %d",
-						keyTitle,
-						if hasKey then "Ada" else "Belum",
-						collected,
-						total
-					)
+					if type(payload.journalEntries) == "table" and #payload.journalEntries > 0 then
+						local lines: { string } = {}
+						for idx, entry in ipairs(payload.journalEntries) do
+							table.insert(lines, string.format("%02d  %s", idx, tostring(entry)))
+						end
+						jurnalListLabel.Text = table.concat(lines, "\n")
+					else
+						jurnalListLabel.Text = string.format(
+							"01  %s (%s)\n02  Bukti terkumpul: %d / %d",
+							keyTitle,
+							if hasKey then "Ada" else "Belum",
+							collected,
+							total
+						)
+					end
 				end
+			else
+				jurnalOpen = false
+				syncShift5CardsVisibility()
 			end
 		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_FADE_TELEPORT and type(payload) == "table" then
+			-- Mulai lagu "Memory of Me" tepat saat layar gelap naik motor menuju gedung!
+			AudioController.StartShift5MusicOnly()
+			jurnalOpen = false
+			syncShift5CardsVisibility()
 			task.spawn(
 				playFadeTeleport,
 				tostring(payload.message or "Menuju lokasi..."),
 				tonumber(payload.duration) or 1.6
 			)
 		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_CHASE_START then
-			-- Mulai lagu "Memory of Me" (auto-loop) + soundboard acak berjeda agak lama
+			-- Lanjutkan "Memory of Me" + jalankan soundboard kata-kata OwO di sela-sela pengejaran
 			AudioController.StartShift5ChaseAudio()
+		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_OWO_SPOTTED then
+			-- Pertama kali OwO melihat pemain -> keluar suara "Hey antek-antek asing!"
+			AudioController.PlayShift5SpottedAudio()
 		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_CHASE_STOP then
 			AudioController.StopShift5ChaseAudio()
 		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_OWO_CAUGHT and type(payload) == "table" then
 			-- Pemain tertangkap Anomali OwO -> Hentikan musik & putar KHUSUS "Sorry ye" + Cutscene!
+			investigationActive = false
+			jurnalOpen = false
+			localPlayer:SetAttribute("Shift5InvestigationActive", false)
 			if hudFrame then
 				hudFrame.Visible = false
 			end

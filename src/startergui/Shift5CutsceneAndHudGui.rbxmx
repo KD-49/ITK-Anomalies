@@ -1,7 +1,7 @@
 <roblox version="4">
   <External>null</External>
   <External>nil</External>
-  <Item class="ScreenGui" referent="RBX000033">
+  <Item class="ScreenGui" referent="RBX000046">
     <Properties>
       <string name="Name">Shift5CutsceneAndHudGui</string>
       <bool name="ClipToDeviceSafeArea">true</bool>
@@ -17,7 +17,7 @@
         <float name="Scale">1</float>
       </Properties>
     </Item>
-    <Item class="Frame" referent="RBX00002C">
+    <Item class="Frame" referent="RBX00003F">
       <Properties>
         <string name="Name">Shift5InvestigationHud</string>
         <UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
@@ -31,18 +31,18 @@
         <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
         <bool name="ClipsDescendants">false</bool>
       </Properties>
-      <Item class="Frame" referent="RBX000012">
+      <Item class="Frame" referent="RBX000017">
         <Properties>
           <string name="Name">TujuanCard</string>
-          <UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>0</YS><YO>82</YO></UDim2>
-          <UDim2 name="Size"><XS>0</XS><XO>278</XO><YS>0</YS><YO>186</YO></UDim2>
+          <UDim2 name="Position"><XS>1</XS><XO>-20</XO><YS>0.48</YS><YO>0</YO></UDim2>
+          <UDim2 name="Size"><XS>0</XS><XO>292</XO><YS>0</YS><YO>196</YO></UDim2>
           <Color3 name="BackgroundColor3"><R>0.082353</R><G>0.121569</G><B>0.176471</B></Color3>
           <float name="BackgroundTransparency">0</float>
           <int name="BorderSizePixel">0</int>
           <int name="ZIndex">3</int>
-          <bool name="Visible">true</bool>
+          <bool name="Visible">false</bool>
           <bool name="Active">false</bool>
-          <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
+          <Vector2 name="AnchorPoint"><X>1</X><Y>0.5</Y></Vector2>
           <bool name="ClipsDescendants">false</bool>
         </Properties>
         <Item class="UICorner" referent="RBX00000E">
@@ -63,8 +63,8 @@
         <Item class="TextLabel" referent="RBX000010">
           <Properties>
             <string name="Name">HeaderLabel</string>
-            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>12</YO></UDim2>
-            <UDim2 name="Size"><XS>1</XS><XO>-32</XO><YS>0</YS><YO>22</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>14</YO></UDim2>
+            <UDim2 name="Size"><XS>1</XS><XO>-52</XO><YS>0</YS><YO>22</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
             <float name="BackgroundTransparency">1</float>
             <int name="BorderSizePixel">0</int>
@@ -87,10 +87,77 @@
             <bool name="TextScaled">false</bool>
           </Properties>
         </Item>
+      <Item class="TextButton" referent="RBX000015">
+        <Properties>
+          <string name="Name">CloseTujuanBtn</string>
+          <UDim2 name="Position"><XS>1</XS><XO>-12</XO><YS>0</YS><YO>12</YO></UDim2>
+          <UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2>
+          <Color3 name="BackgroundColor3"><R>0.086275</R><G>0.313725</G><B>0.388235</B></Color3>
+          <float name="BackgroundTransparency">1</float>
+          <int name="BorderSizePixel">0</int>
+          <string name="Text"></string>
+          <Color3 name="TextColor3"><R>0.658824</R><G>0.760784</G><B>0.800000</B></Color3>
+          <Font name="FontFace"><Family><url>rbxasset://fonts/families/Merriweather.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+          <float name="TextSize">16</float>
+          <bool name="AutoButtonColor">false</bool>
+          <bool name="Modal">false</bool>
+          <int name="ZIndex">6</int>
+          <bool name="Visible">true</bool>
+          <Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2>
+          <token name="TextXAlignment">2</token>
+          <token name="TextYAlignment">1</token>
+          <bool name="TextWrapped">false</bool>
+          <token name="TextTruncate">0</token>
+        </Properties>
+        <Item class="Frame" referent="RBX000012">
+          <Properties>
+            <string name="Name">Bar1</string>
+            <UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+            <UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>2</YO></UDim2>
+            <Color3 name="BackgroundColor3"><R>0.658824</R><G>0.760784</G><B>0.800000</B></Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <int name="ZIndex">7</int>
+            <bool name="Visible">true</bool>
+            <bool name="Active">false</bool>
+            <Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+            <bool name="ClipsDescendants">false</bool>
+            <float name="Rotation">45</float>
+          </Properties>
+          <Item class="UICorner" referent="RBX000011">
+            <Properties>
+              <string name="Name">UICorner</string>
+              <UDim name="CornerRadius"><S>0</S><O>99</O></UDim>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="Frame" referent="RBX000014">
+          <Properties>
+            <string name="Name">Bar2</string>
+            <UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+            <UDim2 name="Size"><XS>0</XS><XO>14</XO><YS>0</YS><YO>2</YO></UDim2>
+            <Color3 name="BackgroundColor3"><R>0.658824</R><G>0.760784</G><B>0.800000</B></Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <int name="ZIndex">7</int>
+            <bool name="Visible">true</bool>
+            <bool name="Active">false</bool>
+            <Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+            <bool name="ClipsDescendants">false</bool>
+            <float name="Rotation">-45</float>
+          </Properties>
+          <Item class="UICorner" referent="RBX000013">
+            <Properties>
+              <string name="Name">UICorner</string>
+              <UDim name="CornerRadius"><S>0</S><O>99</O></UDim>
+            </Properties>
+          </Item>
+        </Item>
+      </Item>
         <Item class="Frame" referent="RBX000004">
           <Properties>
             <string name="Name">Obj1</string>
-            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>44</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>48</YO></UDim2>
             <UDim2 name="Size"><XS>1</XS><XO>-32</XO><YS>0</YS><YO>22</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.082353</R><G>0.121569</G><B>0.176471</B></Color3>
             <float name="BackgroundTransparency">1</float>
@@ -105,15 +172,15 @@
             <Properties>
               <string name="Name">IconLabel</string>
               <UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
-              <UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>1</YS><YO>0</YO></UDim2>
+              <UDim2 name="Size"><XS>0</XS><XO>24</XO><YS>1</YS><YO>0</YO></UDim2>
               <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
               <float name="BackgroundTransparency">1</float>
               <int name="BorderSizePixel">0</int>
-              <string name="Text">✓</string>
+              <string name="Text">&gt;</string>
               <Color3 name="TextColor3"><R>0.898039</R><G>0.725490</G><B>0.321569</B></Color3>
               <float name="TextTransparency">0</float>
-              <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
-              <float name="TextSize">15</float>
+              <Font name="FontFace"><Family><url>rbxasset://fonts/families/RobotoMono.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+              <float name="TextSize">14</float>
               <token name="TextXAlignment">0</token>
               <token name="TextYAlignment">1</token>
               <bool name="TextWrapped">false</bool>
@@ -131,8 +198,8 @@
           <Item class="TextLabel" referent="RBX000003">
             <Properties>
               <string name="Name">TextLabel</string>
-              <UDim2 name="Position"><XS>0</XS><XO>26</XO><YS>0</YS><YO>0</YO></UDim2>
-              <UDim2 name="Size"><XS>1</XS><XO>-26</XO><YS>1</YS><YO>0</YO></UDim2>
+              <UDim2 name="Position"><XS>0</XS><XO>28</XO><YS>0</YS><YO>0</YO></UDim2>
+              <UDim2 name="Size"><XS>1</XS><XO>-28</XO><YS>1</YS><YO>0</YO></UDim2>
               <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
               <float name="BackgroundTransparency">1</float>
               <int name="BorderSizePixel">0</int>
@@ -159,7 +226,7 @@
         <Item class="Frame" referent="RBX000007">
           <Properties>
             <string name="Name">Obj2</string>
-            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>72</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>76</YO></UDim2>
             <UDim2 name="Size"><XS>1</XS><XO>-32</XO><YS>0</YS><YO>22</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.082353</R><G>0.121569</G><B>0.176471</B></Color3>
             <float name="BackgroundTransparency">1</float>
@@ -174,15 +241,15 @@
             <Properties>
               <string name="Name">IconLabel</string>
               <UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
-              <UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>1</YS><YO>0</YO></UDim2>
+              <UDim2 name="Size"><XS>0</XS><XO>24</XO><YS>1</YS><YO>0</YO></UDim2>
               <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
               <float name="BackgroundTransparency">1</float>
               <int name="BorderSizePixel">0</int>
-              <string name="Text">›</string>
-              <Color3 name="TextColor3"><R>0.898039</R><G>0.725490</G><B>0.321569</B></Color3>
+              <string name="Text">-</string>
+              <Color3 name="TextColor3"><R>0.439216</R><G>0.501961</G><B>0.580392</B></Color3>
               <float name="TextTransparency">0</float>
-              <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
-              <float name="TextSize">15</float>
+              <Font name="FontFace"><Family><url>rbxasset://fonts/families/RobotoMono.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+              <float name="TextSize">14</float>
               <token name="TextXAlignment">0</token>
               <token name="TextYAlignment">1</token>
               <bool name="TextWrapped">false</bool>
@@ -200,13 +267,13 @@
           <Item class="TextLabel" referent="RBX000006">
             <Properties>
               <string name="Name">TextLabel</string>
-              <UDim2 name="Position"><XS>0</XS><XO>26</XO><YS>0</YS><YO>0</YO></UDim2>
-              <UDim2 name="Size"><XS>1</XS><XO>-26</XO><YS>1</YS><YO>0</YO></UDim2>
+              <UDim2 name="Position"><XS>0</XS><XO>28</XO><YS>0</YS><YO>0</YO></UDim2>
+              <UDim2 name="Size"><XS>1</XS><XO>-28</XO><YS>1</YS><YO>0</YO></UDim2>
               <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
               <float name="BackgroundTransparency">1</float>
               <int name="BorderSizePixel">0</int>
               <string name="Text">Buka ruang investigasi</string>
-              <Color3 name="TextColor3"><R>1.000000</R><G>1.000000</G><B>1.000000</B></Color3>
+              <Color3 name="TextColor3"><R>0.611765</R><G>0.666667</G><B>0.729412</B></Color3>
               <float name="TextTransparency">0</float>
               <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font>
               <float name="TextSize">14</float>
@@ -228,7 +295,7 @@
         <Item class="Frame" referent="RBX00000A">
           <Properties>
             <string name="Name">Obj3</string>
-            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>100</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>104</YO></UDim2>
             <UDim2 name="Size"><XS>1</XS><XO>-32</XO><YS>0</YS><YO>22</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.082353</R><G>0.121569</G><B>0.176471</B></Color3>
             <float name="BackgroundTransparency">1</float>
@@ -243,15 +310,15 @@
             <Properties>
               <string name="Name">IconLabel</string>
               <UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
-              <UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>1</YS><YO>0</YO></UDim2>
+              <UDim2 name="Size"><XS>0</XS><XO>24</XO><YS>1</YS><YO>0</YO></UDim2>
               <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
               <float name="BackgroundTransparency">1</float>
               <int name="BorderSizePixel">0</int>
-              <string name="Text">○</string>
+              <string name="Text">-</string>
               <Color3 name="TextColor3"><R>0.439216</R><G>0.501961</G><B>0.580392</B></Color3>
               <float name="TextTransparency">0</float>
-              <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
-              <float name="TextSize">15</float>
+              <Font name="FontFace"><Family><url>rbxasset://fonts/families/RobotoMono.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+              <float name="TextSize">14</float>
               <token name="TextXAlignment">0</token>
               <token name="TextYAlignment">1</token>
               <bool name="TextWrapped">false</bool>
@@ -269,8 +336,8 @@
           <Item class="TextLabel" referent="RBX000009">
             <Properties>
               <string name="Name">TextLabel</string>
-              <UDim2 name="Position"><XS>0</XS><XO>26</XO><YS>0</YS><YO>0</YO></UDim2>
-              <UDim2 name="Size"><XS>1</XS><XO>-26</XO><YS>1</YS><YO>0</YO></UDim2>
+              <UDim2 name="Position"><XS>0</XS><XO>28</XO><YS>0</YS><YO>0</YO></UDim2>
+              <UDim2 name="Size"><XS>1</XS><XO>-28</XO><YS>1</YS><YO>0</YO></UDim2>
               <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
               <float name="BackgroundTransparency">1</float>
               <int name="BorderSizePixel">0</int>
@@ -297,7 +364,7 @@
         <Item class="Frame" referent="RBX00000D">
           <Properties>
             <string name="Name">Obj4</string>
-            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>128</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>132</YO></UDim2>
             <UDim2 name="Size"><XS>1</XS><XO>-32</XO><YS>0</YS><YO>22</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.082353</R><G>0.121569</G><B>0.176471</B></Color3>
             <float name="BackgroundTransparency">1</float>
@@ -312,15 +379,15 @@
             <Properties>
               <string name="Name">IconLabel</string>
               <UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
-              <UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>1</YS><YO>0</YO></UDim2>
+              <UDim2 name="Size"><XS>0</XS><XO>24</XO><YS>1</YS><YO>0</YO></UDim2>
               <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
               <float name="BackgroundTransparency">1</float>
               <int name="BorderSizePixel">0</int>
-              <string name="Text">○</string>
+              <string name="Text">-</string>
               <Color3 name="TextColor3"><R>0.439216</R><G>0.501961</G><B>0.580392</B></Color3>
               <float name="TextTransparency">0</float>
-              <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
-              <float name="TextSize">15</float>
+              <Font name="FontFace"><Family><url>rbxasset://fonts/families/RobotoMono.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+              <float name="TextSize">14</float>
               <token name="TextXAlignment">0</token>
               <token name="TextYAlignment">1</token>
               <bool name="TextWrapped">false</bool>
@@ -338,12 +405,12 @@
           <Item class="TextLabel" referent="RBX00000C">
             <Properties>
               <string name="Name">TextLabel</string>
-              <UDim2 name="Position"><XS>0</XS><XO>26</XO><YS>0</YS><YO>0</YO></UDim2>
-              <UDim2 name="Size"><XS>1</XS><XO>-26</XO><YS>1</YS><YO>0</YO></UDim2>
+              <UDim2 name="Position"><XS>0</XS><XO>28</XO><YS>0</YS><YO>0</YO></UDim2>
+              <UDim2 name="Size"><XS>1</XS><XO>-28</XO><YS>1</YS><YO>0</YO></UDim2>
               <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
               <float name="BackgroundTransparency">1</float>
               <int name="BorderSizePixel">0</int>
-              <string name="Text">Kembali ke motor patroli</string>
+              <string name="Text">Kabur ke motor patroli</string>
               <Color3 name="TextColor3"><R>0.611765</R><G>0.666667</G><B>0.729412</B></Color3>
               <float name="TextTransparency">0</float>
               <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font>
@@ -363,7 +430,7 @@
             </Properties>
           </Item>
         </Item>
-        <Item class="TextLabel" referent="RBX000011">
+        <Item class="TextLabel" referent="RBX000016">
           <Properties>
             <string name="Name">ProgressLabel</string>
             <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>1</YS><YO>-26</YO></UDim2>
@@ -391,27 +458,27 @@
           </Properties>
         </Item>
       </Item>
-      <Item class="Frame" referent="RBX00001B">
+      <Item class="Frame" referent="RBX000029">
         <Properties>
           <string name="Name">KunciBuktiCard</string>
-          <UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>0</YS><YO>278</YO></UDim2>
-          <UDim2 name="Size"><XS>0</XS><XO>278</XO><YS>0</YS><YO>110</YO></UDim2>
+          <UDim2 name="Position"><XS>0</XS><XO>20</XO><YS>0.42</YS><YO>0</YO></UDim2>
+          <UDim2 name="Size"><XS>0</XS><XO>256</XO><YS>0</YS><YO>108</YO></UDim2>
           <Color3 name="BackgroundColor3"><R>0.082353</R><G>0.121569</G><B>0.176471</B></Color3>
           <float name="BackgroundTransparency">0</float>
           <int name="BorderSizePixel">0</int>
           <int name="ZIndex">3</int>
-          <bool name="Visible">true</bool>
+          <bool name="Visible">false</bool>
           <bool name="Active">false</bool>
-          <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
+          <Vector2 name="AnchorPoint"><X>0</X><Y>0.5</Y></Vector2>
           <bool name="ClipsDescendants">false</bool>
         </Properties>
-        <Item class="UICorner" referent="RBX000013">
+        <Item class="UICorner" referent="RBX000018">
           <Properties>
             <string name="Name">UICorner</string>
             <UDim name="CornerRadius"><S>0</S><O>12</O></UDim>
           </Properties>
         </Item>
-        <Item class="UIStroke" referent="RBX000014">
+        <Item class="UIStroke" referent="RBX000019">
           <Properties>
             <string name="Name">UIStroke</string>
             <Color3 name="Color"><R>0.180392</R><G>0.243137</G><B>0.321569</B></Color3>
@@ -420,38 +487,72 @@
             <token name="ApplyStrokeMode">1</token>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="RBX000015">
+        <Item class="Frame" referent="RBX00001E">
           <Properties>
-            <string name="Name">KeyIcon</string>
-            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>14</YO></UDim2>
-            <UDim2 name="Size"><XS>0</XS><XO>24</XO><YS>0</YS><YO>24</YO></UDim2>
-            <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
+            <string name="Name">KeyIconBox</string>
+            <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>16</YO></UDim2>
+            <UDim2 name="Size"><XS>0</XS><XO>22</XO><YS>0</YS><YO>22</YO></UDim2>
+            <Color3 name="BackgroundColor3"><R>0.082353</R><G>0.121569</G><B>0.176471</B></Color3>
             <float name="BackgroundTransparency">1</float>
             <int name="BorderSizePixel">0</int>
-            <string name="Text">🔑</string>
-            <Color3 name="TextColor3"><R>0.898039</R><G>0.725490</G><B>0.321569</B></Color3>
-            <float name="TextTransparency">0</float>
-            <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
-            <float name="TextSize">18</float>
-            <token name="TextXAlignment">2</token>
-            <token name="TextYAlignment">1</token>
-            <bool name="TextWrapped">false</bool>
-            <token name="TextTruncate">0</token>
-            <bool name="RichText">false</bool>
             <int name="ZIndex">4</int>
             <bool name="Visible">true</bool>
+            <bool name="Active">false</bool>
             <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
-            <token name="AutomaticSize">0</token>
-            <float name="TextStrokeTransparency">1</float>
-            <Color3 name="TextStrokeColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
-            <bool name="TextScaled">false</bool>
+            <bool name="ClipsDescendants">false</bool>
           </Properties>
+          <Item class="Frame" referent="RBX00001C">
+            <Properties>
+              <string name="Name">KeyRing</string>
+              <UDim2 name="Position"><XS>0</XS><XO>2</XO><YS>0</YS><YO>2</YO></UDim2>
+              <UDim2 name="Size"><XS>0</XS><XO>10</XO><YS>0</YS><YO>10</YO></UDim2>
+              <Color3 name="BackgroundColor3"><R>0.082353</R><G>0.121569</G><B>0.176471</B></Color3>
+              <float name="BackgroundTransparency">1</float>
+              <int name="BorderSizePixel">0</int>
+              <int name="ZIndex">5</int>
+              <bool name="Visible">true</bool>
+              <bool name="Active">false</bool>
+              <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
+              <bool name="ClipsDescendants">false</bool>
+            </Properties>
+            <Item class="UICorner" referent="RBX00001A">
+              <Properties>
+                <string name="Name">UICorner</string>
+                <UDim name="CornerRadius"><S>0</S><O>99</O></UDim>
+              </Properties>
+            </Item>
+            <Item class="UIStroke" referent="RBX00001B">
+              <Properties>
+                <string name="Name">UIStroke</string>
+                <Color3 name="Color"><R>0.898039</R><G>0.725490</G><B>0.321569</B></Color3>
+                <float name="Thickness">2</float>
+                <float name="Transparency">0</float>
+                <token name="ApplyStrokeMode">1</token>
+              </Properties>
+            </Item>
+          </Item>
+          <Item class="Frame" referent="RBX00001D">
+            <Properties>
+              <string name="Name">KeyShaft</string>
+              <UDim2 name="Position"><XS>0</XS><XO>10</XO><YS>0</YS><YO>10</YO></UDim2>
+              <UDim2 name="Size"><XS>0</XS><XO>10</XO><YS>0</YS><YO>3</YO></UDim2>
+              <Color3 name="BackgroundColor3"><R>0.898039</R><G>0.725490</G><B>0.321569</B></Color3>
+              <float name="BackgroundTransparency">0</float>
+              <int name="BorderSizePixel">0</int>
+              <int name="ZIndex">5</int>
+              <bool name="Visible">true</bool>
+              <bool name="Active">false</bool>
+              <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
+              <bool name="ClipsDescendants">false</bool>
+              <float name="Rotation">45</float>
+            </Properties>
+          </Item>
         </Item>
-        <Item class="TextLabel" referent="RBX000016">
+        <Item class="TextLabel" referent="RBX00001F">
           <Properties>
             <string name="Name">KeyTitleLabel</string>
             <UDim2 name="Position"><XS>0</XS><XO>48</XO><YS>0</YS><YO>11</YO></UDim2>
-            <UDim2 name="Size"><XS>1</XS><XO>-60</XO><YS>0</YS><YO>18</YO></UDim2>
+            <UDim2 name="Size"><XS>1</XS><XO>-58</XO><YS>0</YS><YO>18</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
             <float name="BackgroundTransparency">1</float>
             <int name="BorderSizePixel">0</int>
@@ -474,11 +575,11 @@
             <bool name="TextScaled">false</bool>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="RBX000017">
+        <Item class="TextLabel" referent="RBX000020">
           <Properties>
             <string name="Name">KeyStateLabel</string>
             <UDim2 name="Position"><XS>0</XS><XO>48</XO><YS>0</YS><YO>30</YO></UDim2>
-            <UDim2 name="Size"><XS>1</XS><XO>-60</XO><YS>0</YS><YO>18</YO></UDim2>
+            <UDim2 name="Size"><XS>1</XS><XO>-58</XO><YS>0</YS><YO>18</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
             <float name="BackgroundTransparency">1</float>
             <int name="BorderSizePixel">0</int>
@@ -501,38 +602,86 @@
             <bool name="TextScaled">false</bool>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="RBX000018">
+        <Item class="Frame" referent="RBX000026">
           <Properties>
-            <string name="Name">EvIcon</string>
+            <string name="Name">EvIconBox</string>
             <UDim2 name="Position"><XS>0</XS><XO>16</XO><YS>0</YS><YO>62</YO></UDim2>
-            <UDim2 name="Size"><XS>0</XS><XO>24</XO><YS>0</YS><YO>24</YO></UDim2>
-            <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
+            <UDim2 name="Size"><XS>0</XS><XO>20</XO><YS>0</YS><YO>24</YO></UDim2>
+            <Color3 name="BackgroundColor3"><R>0.082353</R><G>0.121569</G><B>0.176471</B></Color3>
             <float name="BackgroundTransparency">1</float>
             <int name="BorderSizePixel">0</int>
-            <string name="Text">📄</string>
-            <Color3 name="TextColor3"><R>0.898039</R><G>0.725490</G><B>0.321569</B></Color3>
-            <float name="TextTransparency">0</float>
-            <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
-            <float name="TextSize">18</float>
-            <token name="TextXAlignment">2</token>
-            <token name="TextYAlignment">1</token>
-            <bool name="TextWrapped">false</bool>
-            <token name="TextTruncate">0</token>
-            <bool name="RichText">false</bool>
             <int name="ZIndex">4</int>
             <bool name="Visible">true</bool>
+            <bool name="Active">false</bool>
             <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
-            <token name="AutomaticSize">0</token>
-            <float name="TextStrokeTransparency">1</float>
-            <Color3 name="TextStrokeColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
-            <bool name="TextScaled">false</bool>
+            <bool name="ClipsDescendants">false</bool>
           </Properties>
+          <Item class="UICorner" referent="RBX000021">
+            <Properties>
+              <string name="Name">UICorner</string>
+              <UDim name="CornerRadius"><S>0</S><O>3</O></UDim>
+            </Properties>
+          </Item>
+          <Item class="UIStroke" referent="RBX000022">
+            <Properties>
+              <string name="Name">UIStroke</string>
+              <Color3 name="Color"><R>0.898039</R><G>0.725490</G><B>0.321569</B></Color3>
+              <float name="Thickness">1.8</float>
+              <float name="Transparency">0</float>
+              <token name="ApplyStrokeMode">1</token>
+            </Properties>
+          </Item>
+          <Item class="Frame" referent="RBX000023">
+            <Properties>
+              <string name="Name">L1</string>
+              <UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>7</YO></UDim2>
+              <UDim2 name="Size"><XS>1</XS><XO>-8</XO><YS>0</YS><YO>2</YO></UDim2>
+              <Color3 name="BackgroundColor3"><R>0.898039</R><G>0.725490</G><B>0.321569</B></Color3>
+              <float name="BackgroundTransparency">0</float>
+              <int name="BorderSizePixel">0</int>
+              <int name="ZIndex">5</int>
+              <bool name="Visible">true</bool>
+              <bool name="Active">false</bool>
+              <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
+              <bool name="ClipsDescendants">false</bool>
+            </Properties>
+          </Item>
+          <Item class="Frame" referent="RBX000024">
+            <Properties>
+              <string name="Name">L2</string>
+              <UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>12</YO></UDim2>
+              <UDim2 name="Size"><XS>1</XS><XO>-8</XO><YS>0</YS><YO>2</YO></UDim2>
+              <Color3 name="BackgroundColor3"><R>0.898039</R><G>0.725490</G><B>0.321569</B></Color3>
+              <float name="BackgroundTransparency">0</float>
+              <int name="BorderSizePixel">0</int>
+              <int name="ZIndex">5</int>
+              <bool name="Visible">true</bool>
+              <bool name="Active">false</bool>
+              <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
+              <bool name="ClipsDescendants">false</bool>
+            </Properties>
+          </Item>
+          <Item class="Frame" referent="RBX000025">
+            <Properties>
+              <string name="Name">L3</string>
+              <UDim2 name="Position"><XS>0</XS><XO>4</XO><YS>0</YS><YO>17</YO></UDim2>
+              <UDim2 name="Size"><XS>1</XS><XO>-11</XO><YS>0</YS><YO>2</YO></UDim2>
+              <Color3 name="BackgroundColor3"><R>0.898039</R><G>0.725490</G><B>0.321569</B></Color3>
+              <float name="BackgroundTransparency">0</float>
+              <int name="BorderSizePixel">0</int>
+              <int name="ZIndex">5</int>
+              <bool name="Visible">true</bool>
+              <bool name="Active">false</bool>
+              <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
+              <bool name="ClipsDescendants">false</bool>
+            </Properties>
+          </Item>
         </Item>
-        <Item class="TextLabel" referent="RBX000019">
+        <Item class="TextLabel" referent="RBX000027">
           <Properties>
             <string name="Name">EvidenceTitleLabel</string>
-            <UDim2 name="Position"><XS>0</XS><XO>48</XO><YS>0</YS><YO>60</YO></UDim2>
-            <UDim2 name="Size"><XS>1</XS><XO>-60</XO><YS>0</YS><YO>18</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>48</XO><YS>0</YS><YO>58</YO></UDim2>
+            <UDim2 name="Size"><XS>1</XS><XO>-58</XO><YS>0</YS><YO>18</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
             <float name="BackgroundTransparency">1</float>
             <int name="BorderSizePixel">0</int>
@@ -555,11 +704,11 @@
             <bool name="TextScaled">false</bool>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="RBX00001A">
+        <Item class="TextLabel" referent="RBX000028">
           <Properties>
             <string name="Name">EvidenceCountLabel</string>
-            <UDim2 name="Position"><XS>0</XS><XO>48</XO><YS>0</YS><YO>79</YO></UDim2>
-            <UDim2 name="Size"><XS>1</XS><XO>-60</XO><YS>0</YS><YO>20</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>48</XO><YS>0</YS><YO>77</YO></UDim2>
+            <UDim2 name="Size"><XS>1</XS><XO>-58</XO><YS>0</YS><YO>20</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
             <float name="BackgroundTransparency">1</float>
             <int name="BorderSizePixel">0</int>
@@ -583,40 +732,40 @@
           </Properties>
         </Item>
       </Item>
-      <Item class="Frame" referent="RBX000028">
+      <Item class="Frame" referent="RBX00003B">
         <Properties>
           <string name="Name">JurnalCard</string>
-          <UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>1</YS><YO>-18</YO></UDim2>
-          <UDim2 name="Size"><XS>0</XS><XO>310</XO><YS>0</YS><YO>316</YO></UDim2>
+          <UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+          <UDim2 name="Size"><XS>0</XS><XO>560</XO><YS>0</YS><YO>440</YO></UDim2>
           <Color3 name="BackgroundColor3"><R>0.956863</R><G>0.925490</G><B>0.839216</B></Color3>
           <float name="BackgroundTransparency">0</float>
           <int name="BorderSizePixel">0</int>
-          <int name="ZIndex">3</int>
-          <bool name="Visible">true</bool>
+          <int name="ZIndex">8</int>
+          <bool name="Visible">false</bool>
           <bool name="Active">false</bool>
-          <Vector2 name="AnchorPoint"><X>0</X><Y>1</Y></Vector2>
+          <Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
           <bool name="ClipsDescendants">false</bool>
         </Properties>
-        <Item class="UICorner" referent="RBX00001C">
+        <Item class="UICorner" referent="RBX00002A">
           <Properties>
             <string name="Name">UICorner</string>
-            <UDim name="CornerRadius"><S>0</S><O>4</O></UDim>
+            <UDim name="CornerRadius"><S>0</S><O>6</O></UDim>
           </Properties>
         </Item>
-        <Item class="UIStroke" referent="RBX00001D">
+        <Item class="UIStroke" referent="RBX00002B">
           <Properties>
             <string name="Name">UIStroke</string>
             <Color3 name="Color"><R>0.298039</R><G>0.337255</G><B>0.313725</B></Color3>
-            <float name="Thickness">2</float>
-            <float name="Transparency">0.15</float>
+            <float name="Thickness">2.4</float>
+            <float name="Transparency">0.12</float>
             <token name="ApplyStrokeMode">1</token>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="RBX00001E">
+        <Item class="TextLabel" referent="RBX00002C">
           <Properties>
             <string name="Name">JurnalHeader</string>
-            <UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>0</YS><YO>14</YO></UDim2>
-            <UDim2 name="Size"><XS>1</XS><XO>-36</XO><YS>0</YS><YO>28</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>28</XO><YS>0</YS><YO>22</YO></UDim2>
+            <UDim2 name="Size"><XS>1</XS><XO>-80</XO><YS>0</YS><YO>36</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
             <float name="BackgroundTransparency">1</float>
             <int name="BorderSizePixel">0</int>
@@ -624,13 +773,13 @@
             <Color3 name="TextColor3"><R>0.164706</R><G>0.203922</G><B>0.180392</B></Color3>
             <float name="TextTransparency">0</float>
             <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>900</Weight><Style>Normal</Style></Font>
-            <float name="TextSize">20</float>
+            <float name="TextSize">28</float>
             <token name="TextXAlignment">0</token>
             <token name="TextYAlignment">1</token>
             <bool name="TextWrapped">false</bool>
             <token name="TextTruncate">0</token>
             <bool name="RichText">false</bool>
-            <int name="ZIndex">4</int>
+            <int name="ZIndex">9</int>
             <bool name="Visible">true</bool>
             <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
             <token name="AutomaticSize">0</token>
@@ -639,25 +788,92 @@
             <bool name="TextScaled">false</bool>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="RBX00001F">
+      <Item class="TextButton" referent="RBX000031">
+        <Properties>
+          <string name="Name">CloseJurnalBtn</string>
+          <UDim2 name="Position"><XS>1</XS><XO>-22</XO><YS>0</YS><YO>22</YO></UDim2>
+          <UDim2 name="Size"><XS>0</XS><XO>28</XO><YS>0</YS><YO>28</YO></UDim2>
+          <Color3 name="BackgroundColor3"><R>0.086275</R><G>0.313725</G><B>0.388235</B></Color3>
+          <float name="BackgroundTransparency">1</float>
+          <int name="BorderSizePixel">0</int>
+          <string name="Text"></string>
+          <Color3 name="TextColor3"><R>0.164706</R><G>0.203922</G><B>0.180392</B></Color3>
+          <Font name="FontFace"><Family><url>rbxasset://fonts/families/Merriweather.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+          <float name="TextSize">16</float>
+          <bool name="AutoButtonColor">false</bool>
+          <bool name="Modal">true</bool>
+          <int name="ZIndex">10</int>
+          <bool name="Visible">true</bool>
+          <Vector2 name="AnchorPoint"><X>1</X><Y>0</Y></Vector2>
+          <token name="TextXAlignment">2</token>
+          <token name="TextYAlignment">1</token>
+          <bool name="TextWrapped">false</bool>
+          <token name="TextTruncate">0</token>
+        </Properties>
+        <Item class="Frame" referent="RBX00002E">
+          <Properties>
+            <string name="Name">Bar1</string>
+            <UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+            <UDim2 name="Size"><XS>0</XS><XO>20</XO><YS>0</YS><YO>3</YO></UDim2>
+            <Color3 name="BackgroundColor3"><R>0.164706</R><G>0.203922</G><B>0.180392</B></Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <int name="ZIndex">11</int>
+            <bool name="Visible">true</bool>
+            <bool name="Active">false</bool>
+            <Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+            <bool name="ClipsDescendants">false</bool>
+            <float name="Rotation">45</float>
+          </Properties>
+          <Item class="UICorner" referent="RBX00002D">
+            <Properties>
+              <string name="Name">UICorner</string>
+              <UDim name="CornerRadius"><S>0</S><O>99</O></UDim>
+            </Properties>
+          </Item>
+        </Item>
+        <Item class="Frame" referent="RBX000030">
+          <Properties>
+            <string name="Name">Bar2</string>
+            <UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.5</YS><YO>0</YO></UDim2>
+            <UDim2 name="Size"><XS>0</XS><XO>20</XO><YS>0</YS><YO>3</YO></UDim2>
+            <Color3 name="BackgroundColor3"><R>0.164706</R><G>0.203922</G><B>0.180392</B></Color3>
+            <float name="BackgroundTransparency">0</float>
+            <int name="BorderSizePixel">0</int>
+            <int name="ZIndex">11</int>
+            <bool name="Visible">true</bool>
+            <bool name="Active">false</bool>
+            <Vector2 name="AnchorPoint"><X>0.5</X><Y>0.5</Y></Vector2>
+            <bool name="ClipsDescendants">false</bool>
+            <float name="Rotation">-45</float>
+          </Properties>
+          <Item class="UICorner" referent="RBX00002F">
+            <Properties>
+              <string name="Name">UICorner</string>
+              <UDim name="CornerRadius"><S>0</S><O>99</O></UDim>
+            </Properties>
+          </Item>
+        </Item>
+      </Item>
+        <Item class="TextLabel" referent="RBX000032">
           <Properties>
             <string name="Name">JurnalMetaLabel</string>
-            <UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>0</YS><YO>46</YO></UDim2>
-            <UDim2 name="Size"><XS>1</XS><XO>-36</XO><YS>0</YS><YO>18</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>28</XO><YS>0</YS><YO>64</YO></UDim2>
+            <UDim2 name="Size"><XS>1</XS><XO>-56</XO><YS>0</YS><YO>22</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
             <float name="BackgroundTransparency">1</float>
             <int name="BorderSizePixel">0</int>
-            <string name="Text">23:58  /  CATATAN 01</string>
+            <string name="Text">23:58  /  LAPORAN DARURAT</string>
             <Color3 name="TextColor3"><R>0.298039</R><G>0.329412</G><B>0.305882</B></Color3>
             <float name="TextTransparency">0</float>
-            <Font name="FontFace"><Family><url>rbxasset://fonts/families/RobotoMono.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
-            <float name="TextSize">13</float>
+            <Font name="FontFace"><Family><url>rbxasset://fonts/families/RobotoMono.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+            <float name="TextSize">15</float>
             <token name="TextXAlignment">0</token>
             <token name="TextYAlignment">1</token>
             <bool name="TextWrapped">false</bool>
             <token name="TextTruncate">0</token>
             <bool name="RichText">false</bool>
-            <int name="ZIndex">4</int>
+            <int name="ZIndex">9</int>
             <bool name="Visible">true</bool>
             <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
             <token name="AutomaticSize">0</token>
@@ -666,11 +882,11 @@
             <bool name="TextScaled">false</bool>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="RBX000020">
+        <Item class="TextLabel" referent="RBX000033">
           <Properties>
             <string name="Name">JurnalNoteLabel</string>
-            <UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>0</YS><YO>72</YO></UDim2>
-            <UDim2 name="Size"><XS>1</XS><XO>-36</XO><YS>0</YS><YO>68</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>28</XO><YS>0</YS><YO>96</YO></UDim2>
+            <UDim2 name="Size"><XS>1</XS><XO>-56</XO><YS>0</YS><YO>108</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
             <float name="BackgroundTransparency">1</float>
             <int name="BorderSizePixel">0</int>
@@ -678,13 +894,13 @@
             <Color3 name="TextColor3"><R>0.164706</R><G>0.203922</G><B>0.180392</B></Color3>
             <float name="TextTransparency">0</float>
             <Font name="FontFace"><Family><url>rbxasset://fonts/families/RobotoMono.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
-            <float name="TextSize">13</float>
+            <float name="TextSize">15</float>
             <token name="TextXAlignment">0</token>
             <token name="TextYAlignment">0</token>
             <bool name="TextWrapped">true</bool>
             <token name="TextTruncate">0</token>
             <bool name="RichText">false</bool>
-            <int name="ZIndex">4</int>
+            <int name="ZIndex">9</int>
             <bool name="Visible">true</bool>
             <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
             <token name="AutomaticSize">0</token>
@@ -693,36 +909,36 @@
             <bool name="TextScaled">false</bool>
           </Properties>
         </Item>
-        <Item class="Frame" referent="RBX000024">
+        <Item class="Frame" referent="RBX000037">
           <Properties>
             <string name="Name">JurnalListBox</string>
-            <UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>0</YS><YO>148</YO></UDim2>
-            <UDim2 name="Size"><XS>1</XS><XO>-36</XO><YS>0</YS><YO>96</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>28</XO><YS>0</YS><YO>214</YO></UDim2>
+            <UDim2 name="Size"><XS>1</XS><XO>-56</XO><YS>0</YS><YO>140</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.905882</R><G>0.862745</G><B>0.752941</B></Color3>
             <float name="BackgroundTransparency">0</float>
             <int name="BorderSizePixel">0</int>
-            <int name="ZIndex">4</int>
+            <int name="ZIndex">9</int>
             <bool name="Visible">true</bool>
             <bool name="Active">false</bool>
             <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
             <bool name="ClipsDescendants">false</bool>
           </Properties>
-          <Item class="UICorner" referent="RBX000021">
+          <Item class="UICorner" referent="RBX000034">
             <Properties>
               <string name="Name">UICorner</string>
-              <UDim name="CornerRadius"><S>0</S><O>3</O></UDim>
+              <UDim name="CornerRadius"><S>0</S><O>4</O></UDim>
             </Properties>
           </Item>
-          <Item class="UIPadding" referent="RBX000022">
+          <Item class="UIPadding" referent="RBX000035">
             <Properties>
               <string name="Name">UIPadding</string>
-              <UDim name="PaddingTop"><S>0</S><O>8</O></UDim>
-              <UDim name="PaddingBottom"><S>0</S><O>8</O></UDim>
-              <UDim name="PaddingLeft"><S>0</S><O>10</O></UDim>
-              <UDim name="PaddingRight"><S>0</S><O>10</O></UDim>
+              <UDim name="PaddingTop"><S>0</S><O>12</O></UDim>
+              <UDim name="PaddingBottom"><S>0</S><O>12</O></UDim>
+              <UDim name="PaddingLeft"><S>0</S><O>14</O></UDim>
+              <UDim name="PaddingRight"><S>0</S><O>14</O></UDim>
             </Properties>
           </Item>
-          <Item class="TextLabel" referent="RBX000023">
+          <Item class="TextLabel" referent="RBX000036">
             <Properties>
               <string name="Name">JurnalListLabel</string>
               <UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
@@ -735,13 +951,13 @@
               <Color3 name="TextColor3"><R>0.188235</R><G>0.219608</G><B>0.196078</B></Color3>
               <float name="TextTransparency">0</float>
               <Font name="FontFace"><Family><url>rbxasset://fonts/families/RobotoMono.json</url></Family><Weight>400</Weight><Style>Normal</Style></Font>
-              <float name="TextSize">13</float>
+              <float name="TextSize">15</float>
               <token name="TextXAlignment">0</token>
               <token name="TextYAlignment">0</token>
               <bool name="TextWrapped">true</bool>
               <token name="TextTruncate">0</token>
               <bool name="RichText">false</bool>
-              <int name="ZIndex">5</int>
+              <int name="ZIndex">10</int>
               <bool name="Visible">true</bool>
               <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
               <token name="AutomaticSize">0</token>
@@ -751,21 +967,21 @@
             </Properties>
           </Item>
         </Item>
-        <Item class="TextButton" referent="RBX000027">
+        <Item class="TextButton" referent="RBX00003A">
           <Properties>
             <string name="Name">ToggleJurnalBtn</string>
-            <UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>1</YS><YO>-54</YO></UDim2>
-            <UDim2 name="Size"><XS>1</XS><XO>-36</XO><YS>0</YS><YO>38</YO></UDim2>
+            <UDim2 name="Position"><XS>0</XS><XO>28</XO><YS>1</YS><YO>-66</YO></UDim2>
+            <UDim2 name="Size"><XS>1</XS><XO>-56</XO><YS>0</YS><YO>44</YO></UDim2>
             <Color3 name="BackgroundColor3"><R>0.462745</R><G>0.552941</G><B>0.572549</B></Color3>
             <float name="BackgroundTransparency">0</float>
             <int name="BorderSizePixel">0</int>
-            <string name="Text">Tutup jurnal [ J ]</string>
+            <string name="Text">Mulai Investigasi  [ Tutup ]</string>
             <Color3 name="TextColor3"><R>0.125490</R><G>0.164706</G><B>0.149020</B></Color3>
-            <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>500</Weight><Style>Normal</Style></Font>
-            <float name="TextSize">14</float>
+            <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
+            <float name="TextSize">16</float>
             <bool name="AutoButtonColor">true</bool>
-            <bool name="Modal">false</bool>
-            <int name="ZIndex">5</int>
+            <bool name="Modal">true</bool>
+            <int name="ZIndex">10</int>
             <bool name="Visible">true</bool>
             <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
             <token name="TextXAlignment">2</token>
@@ -773,63 +989,63 @@
             <bool name="TextWrapped">false</bool>
             <token name="TextTruncate">0</token>
           </Properties>
-          <Item class="UICorner" referent="RBX000025">
+          <Item class="UICorner" referent="RBX000038">
             <Properties>
               <string name="Name">UICorner</string>
-              <UDim name="CornerRadius"><S>0</S><O>4</O></UDim>
+              <UDim name="CornerRadius"><S>0</S><O>5</O></UDim>
             </Properties>
           </Item>
-          <Item class="UIStroke" referent="RBX000026">
+          <Item class="UIStroke" referent="RBX000039">
             <Properties>
               <string name="Name">UIStroke</string>
               <Color3 name="Color"><R>0.164706</R><G>0.203922</G><B>0.180392</B></Color3>
-              <float name="Thickness">1.5</float>
+              <float name="Thickness">1.6</float>
               <float name="Transparency">0</float>
               <token name="ApplyStrokeMode">1</token>
             </Properties>
           </Item>
         </Item>
       </Item>
-      <Item class="TextButton" referent="RBX00002B">
+      <Item class="TextButton" referent="RBX00003E">
         <Properties>
           <string name="Name">OpenJurnalMiniBtn</string>
-          <UDim2 name="Position"><XS>0</XS><XO>18</XO><YS>1</YS><YO>-18</YO></UDim2>
-          <UDim2 name="Size"><XS>0</XS><XO>220</XO><YS>0</YS><YO>38</YO></UDim2>
+          <UDim2 name="Position"><XS>0</XS><XO>20</XO><YS>0.42</YS><YO>76</YO></UDim2>
+          <UDim2 name="Size"><XS>0</XS><XO>256</XO><YS>0</YS><YO>32</YO></UDim2>
           <Color3 name="BackgroundColor3"><R>0.462745</R><G>0.552941</G><B>0.572549</B></Color3>
           <float name="BackgroundTransparency">0</float>
           <int name="BorderSizePixel">0</int>
-          <string name="Text">Buka jurnal [ J ]</string>
+          <string name="Text">Buka Jurnal [ J ]</string>
           <Color3 name="TextColor3"><R>0.125490</R><G>0.164706</G><B>0.149020</B></Color3>
           <Font name="FontFace"><Family><url>rbxasset://fonts/families/GothamSSm.json</url></Family><Weight>700</Weight><Style>Normal</Style></Font>
-          <float name="TextSize">14</float>
+          <float name="TextSize">13</float>
           <bool name="AutoButtonColor">true</bool>
           <bool name="Modal">false</bool>
           <int name="ZIndex">4</int>
           <bool name="Visible">false</bool>
-          <Vector2 name="AnchorPoint"><X>0</X><Y>1</Y></Vector2>
+          <Vector2 name="AnchorPoint"><X>0</X><Y>0.5</Y></Vector2>
           <token name="TextXAlignment">2</token>
           <token name="TextYAlignment">1</token>
           <bool name="TextWrapped">false</bool>
           <token name="TextTruncate">0</token>
         </Properties>
-        <Item class="UICorner" referent="RBX000029">
+        <Item class="UICorner" referent="RBX00003C">
           <Properties>
             <string name="Name">UICorner</string>
-            <UDim name="CornerRadius"><S>0</S><O>4</O></UDim>
+            <UDim name="CornerRadius"><S>0</S><O>6</O></UDim>
           </Properties>
         </Item>
-        <Item class="UIStroke" referent="RBX00002A">
+        <Item class="UIStroke" referent="RBX00003D">
           <Properties>
             <string name="Name">UIStroke</string>
             <Color3 name="Color"><R>0.164706</R><G>0.203922</G><B>0.180392</B></Color3>
-            <float name="Thickness">1.5</float>
+            <float name="Thickness">1.4</float>
             <float name="Transparency">0</float>
             <token name="ApplyStrokeMode">1</token>
           </Properties>
         </Item>
       </Item>
     </Item>
-    <Item class="Frame" referent="RBX000032">
+    <Item class="Frame" referent="RBX000045">
       <Properties>
         <string name="Name">Shift5CutsceneOverlay</string>
         <UDim2 name="Position"><XS>0</XS><XO>0</XO><YS>0</YS><YO>0</YO></UDim2>
@@ -843,7 +1059,7 @@
         <Vector2 name="AnchorPoint"><X>0</X><Y>0</Y></Vector2>
         <bool name="ClipsDescendants">false</bool>
       </Properties>
-      <Item class="TextLabel" referent="RBX00002E">
+      <Item class="TextLabel" referent="RBX000041">
         <Properties>
           <string name="Name">CenterText</string>
           <UDim2 name="Position"><XS>0.1</XS><XO>0</XO><YS>0.24</YS><YO>0</YO></UDim2>
@@ -869,7 +1085,7 @@
           <Color3 name="TextStrokeColor3"><R>0.000000</R><G>0.000000</G><B>0.000000</B></Color3>
           <bool name="TextScaled">true</bool>
         </Properties>
-        <Item class="UITextSizeConstraint" referent="RBX00002D">
+        <Item class="UITextSizeConstraint" referent="RBX000040">
           <Properties>
             <string name="Name">UITextSizeConstraint</string>
             <int name="MinTextSize">15</int>
@@ -877,7 +1093,7 @@
           </Properties>
         </Item>
       </Item>
-      <Item class="TextButton" referent="RBX000031">
+      <Item class="TextButton" referent="RBX000044">
         <Properties>
           <string name="Name">CloseBtn</string>
           <UDim2 name="Position"><XS>0.5</XS><XO>0</XO><YS>0.84</YS><YO>0</YO></UDim2>
@@ -899,13 +1115,13 @@
           <bool name="TextWrapped">false</bool>
           <token name="TextTruncate">0</token>
         </Properties>
-        <Item class="UICorner" referent="RBX00002F">
+        <Item class="UICorner" referent="RBX000042">
           <Properties>
             <string name="Name">UICorner</string>
             <UDim name="CornerRadius"><S>0</S><O>8</O></UDim>
           </Properties>
         </Item>
-        <Item class="UIStroke" referent="RBX000030">
+        <Item class="UIStroke" referent="RBX000043">
           <Properties>
             <string name="Name">UIStroke</string>
             <Color3 name="Color"><R>0.047059</R><G>0.243137</G><B>0.321569</B></Color3>

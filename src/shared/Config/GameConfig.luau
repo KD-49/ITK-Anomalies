@@ -89,36 +89,41 @@ GameConfig.CHASE = {
 
 -- Pengaturan pengejaran Anomali OwO pada akhir Shift 5 (Gedung A / Gedung B)
 GameConfig.SHIFT5_OWO = {
-	CHASE_SPEED = 18.8, -- Lebih cepat dari WalkSpeed pemain (16)
+	PLAYER_WALK_SPEED = 16,
+	PLAYER_SPRINT_SPEED = 23.5, -- Kecepatan lari pemain saat menahan Shift
+	CHASE_SPEED = 20.5, -- Lebih cepat dari jalan biasa (16), tapi pemain bisa kabur dengan lari (Shift)
 	CATCH_DISTANCE = 3.6, -- Jarak horizontal tertangkap
 	CATCH_MAX_Y_DIFF = 4.8, -- Maks selisih tinggi agar tidak menembus lantai
 	START_GRACE_SECONDS = 2.0, -- Jeda singkat setelah teleport sebelum OwO mulai berlari
 	CAUGHT_TO_GAMEOVER_DELAY = 2.4, -- Durasi cutscene + audio "Sorry ye" sebelum Game Over
-	SOUNDBOARD_INITIAL_DELAY_MIN = 10, -- Jeda awal sebelum soundboard pertama (detik)
-	SOUNDBOARD_INITIAL_DELAY_MAX = 16,
-	SOUNDBOARD_INTERVAL_MIN = 18, -- Jeda antar soundboard agak lama (detik)
-	SOUNDBOARD_INTERVAL_MAX = 30,
+	SOUNDBOARD_INITIAL_DELAY_MIN = 8, -- Jeda awal sebelum soundboard pertama (detik)
+	SOUNDBOARD_INITIAL_DELAY_MAX = 14,
+	SOUNDBOARD_INTERVAL_MIN = 14, -- Jeda antar soundboard saat mengejar (detik)
+	SOUNDBOARD_INTERVAL_MAX = 24,
 }
 
--- Konfigurasi Audio Shift 5 (Isi rbxassetid:// setelah upload audio di Roblox Asset Manager,
--- ATAU cukup taruh objek Sound di SoundService dengan nama yang mengandung kata kunci di bawah!)
+-- Konfigurasi Audio Shift 5 (Isi rbxassetid:// setelah upload 5 file MP3 di folder audio_assets/ ke Asset Manager Roblox,
+-- ATAU taruh objek Sound di SoundService dengan nama: MemoryOfMe, SorryYe, HeyAntekAntekAsing, HidupJokowi, RakyatDesaDolar)
 GameConfig.SHIFT5_AUDIO = {
-	-- Lagu utama "Memory of Me" (otomatis mengulang / looped selama pencarian barang Shift 5)
+	-- Lagu utama "Memory of Me" (diputar pelan selama shift biasa, dan sedikit lebih jelas saat investigasi/dikejar OwO)
 	MEMORY_OF_ME_ID = "",
-	MEMORY_OF_ME_VOLUME = 0.58,
+	SHIFT_BGM_VOLUME = 0.24,
+	MEMORY_OF_ME_VOLUME = 0.40,
+
+	-- Suara pertama kali OwO melihat pemain: "Hey antek-antek asing!"
+	ANTEK_ASING_ID = "",
+	ANTEK_ASING_VOLUME = 1.0,
 
 	-- Khusus audio "Sorry ye" — HANYA diputar saat pemain tertangkap oleh Anomali OwO!
 	SORRY_YE_ID = "",
 	SORRY_YE_VOLUME = 1.0,
 
 	-- Soundboard acak di sela-sela pengejaran (TIDAK termasuk "Sorry ye")
-	SOUNDBOARD_VOLUME = 0.9,
+	SOUNDBOARD_VOLUME = 0.92,
 	SOUNDBOARD_IDS = {
 		HidupJokowi = "", -- "HIDUP JOKOWI!"
 		AntekAsing = "", -- "HAI! Antek-antek asing!"
-		IndonesiaSuram = "", -- "Yang merasa Indonesia suram..."
 		RakyatDesaDolar = "", -- "Orang rakyat di desa gak pakai dolar kok"
-		EmangGuaPikirin = "", -- "Emang gua pikirin?"
 	},
 }
 

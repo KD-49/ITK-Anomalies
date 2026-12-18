@@ -720,7 +720,8 @@ local function setupCctvCameraNodes()
 		return a.pos.Z > b.pos.Z
 	end)
 
-	local baseSlots = math.max(5, #foundCameras)
+	-- Hanya 5 kamera CCTV area Pos Satpam & Gerbang Utama (CCTV gedung 6 & 7 tidak diikutkan)
+	local baseSlots = 5
 	for id = 1, baseSlots do
 		local cfVal = Instance.new("CFrameValue")
 		cfVal.Name = "Camera_" .. tostring(id)
@@ -729,67 +730,6 @@ local function setupCctvCameraNodes()
 			then entry.cf
 			else (MapWaypoints.DEFAULT_CCTV_CFRAMES[id] or MapWaypoints.DEFAULT_CCTV_CFRAMES[5])
 		cfVal.Parent = cctvFolder
-	end
-
-	-- Kumpulkan CctvMount dari Workspace.GedungA & GedungB (termasuk jika model Gedung B bernama 'Model' di Studio)
-	local buildingMounts: { [string]: { BuildingCctvMount } } = {
-		["Gedung A"] = {},
-		["Gedung B"] = {},
-	}
-	local buildingList: { "Gedung A" | "Gedung B" } = { "Gedung A", "Gedung B" }
-	for _, bTarget in ipairs(buildingList) do
-		local bModel = EnvironmentService.FindBuildingModel(bTarget)
-		if bModel then
-			local searchRoot = bModel:FindFirstChild("Triggers") or bModel
-			for _, desc in ipairs(searchRoot:GetDescendants()) do
-				if desc:IsA("BasePart") then
-					local rawType = desc:GetAttribute("TriggerType")
-					local isCctvPart = (rawType == "CctvMount") or (string.find(desc.Name, "CCTV", 1, true) ~= nil and (string.sub(desc.Name, 1, 3) == "GA_" or string.sub(desc.Name, 1, 3) == "GB_"))
-					if isCctvPart then
-						local rawBuilding = desc:GetAttribute("Building")
-						local bName: "Gedung A" | "Gedung B" = if rawBuilding == "Gedung A"
-							then "Gedung A"
-							elseif rawBuilding == "Gedung B" then "Gedung B"
-							else bTarget
-						local rawTitle = desc:GetAttribute("Title")
-						local disp = if type(rawTitle) == "string" and rawTitle ~= ""
-							then rawTitle
-							else ("CCTV — " .. bName)
-						table.insert(buildingMounts[bName], {
-							building = bName,
-							displayName = disp,
-							cf = desc.CFrame,
-						})
-					end
-				end
-			end
-		end
-	end
-
-	local nextId = baseSlots
-	for _, bTarget in ipairs(buildingList) do
-		local mounts = buildingMounts[bTarget]
-		if mounts and #mounts > 0 then
-			for _, mount in ipairs(mounts) do
-				nextId += 1
-				local cfVal = Instance.new("CFrameValue")
-				cfVal.Name = "Camera_" .. tostring(nextId)
-				cfVal.Value = mount.cf
-				cfVal:SetAttribute("DisplayName", mount.displayName)
-				cfVal.Parent = cctvFolder
-			end
-		elseif MapWaypoints.BUILDING_CCTV_FALLBACKS then
-			for _, fb in ipairs(MapWaypoints.BUILDING_CCTV_FALLBACKS) do
-				if fb.building == bTarget then
-					nextId += 1
-					local cfVal = Instance.new("CFrameValue")
-					cfVal.Name = "Camera_" .. tostring(nextId)
-					cfVal.Value = fb.cframe
-					cfVal:SetAttribute("DisplayName", fb.displayName)
-					cfVal.Parent = cctvFolder
-				end
-			end
-		end
 	end
 end
 

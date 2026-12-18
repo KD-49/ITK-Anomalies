@@ -343,6 +343,61 @@ local gameOverFrame: Frame = nil :: any
 local gameOverMetaLabel: TextLabel = nil :: any
 local gameOverCauseLabel: TextLabel = nil :: any
 local gameOverDescLabel: TextLabel = nil :: any
+local gameOverRetryBtn: TextButton = nil :: any
+local gameOverBackLobbyBtn: TextButton = nil :: any
+
+local savedVisitorPartVisuals: { [BasePart]: { color: Color3, material: Enum.Material } } = {}
+local savedVisitorClothingColors: { [Instance]: Color3 } = {}
+local cctvBlackBodyApplied = false
+
+local function syncVisitorCctvBlackBody(applyBlack: boolean)
+	if applyBlack then
+		local folder = Workspace:FindFirstChild("ActiveVisitors")
+		if not folder then
+			return
+		end
+		for _, desc in ipairs(folder:GetDescendants()) do
+			if desc:IsA("BasePart") and desc.Name ~= "HumanoidRootPart" then
+				if not savedVisitorPartVisuals[desc] then
+					savedVisitorPartVisuals[desc] = {
+						color = desc.Color,
+						material = desc.Material,
+					}
+				end
+				desc.Color = Color3.new(0, 0, 0)
+				desc.Material = Enum.Material.SmoothPlastic
+			elseif desc:IsA("Shirt") or desc:IsA("Pants") then
+				if savedVisitorClothingColors[desc] == nil then
+					savedVisitorClothingColors[desc] = desc.Color3
+				end
+				desc.Color3 = Color3.new(0, 0, 0)
+			elseif desc:IsA("Decal") or desc:IsA("Texture") then
+				if savedVisitorClothingColors[desc] == nil then
+					savedVisitorClothingColors[desc] = desc.Color3
+				end
+				desc.Color3 = Color3.new(0, 0, 0)
+			end
+		end
+		cctvBlackBodyApplied = true
+	elseif cctvBlackBodyApplied then
+		for part, orig in pairs(savedVisitorPartVisuals) do
+			if part.Parent ~= nil then
+				part.Color = orig.color
+				part.Material = orig.material
+			end
+		end
+		for inst, origColor in pairs(savedVisitorClothingColors) do
+			if inst.Parent ~= nil then
+				if inst:IsA("Shirt") or inst:IsA("Pants") or inst:IsA("Decal") or inst:IsA("Texture") then
+					inst.Color3 = origColor
+				end
+			end
+		end
+		table.clear(savedVisitorPartVisuals)
+		table.clear(savedVisitorClothingColors)
+		cctvBlackBodyApplied = false
+	end
+end
 
 local resultFrame: Frame = nil :: any
 local reportHeaderLabel: TextLabel = nil :: any
@@ -609,7 +664,7 @@ function UIController.UseEquippedItem(): boolean
 
 	isUsingHeldItemAnim = true
 	if eqId == "Pentungan" then
-		AudioController.PlayKeypadBeepSound()
+		AudioController.PlayBatonSwingSound()
 		if heldSpriteHolder then
 			local windUp = TweenService:Create(
 				heldSpriteHolder,
@@ -655,7 +710,7 @@ function UIController.UseEquippedItem(): boolean
 			end)
 		end
 	else
-		AudioController.PlayItemConsumeSound()
+		AudioController.PlayDrinkSlurpSound(eqId)
 		if heldSpriteHolder then
 			local sipUp = TweenService:Create(
 				heldSpriteHolder,
@@ -887,7 +942,8 @@ local function refreshShopContent()
 	end
 
 	shopCoinsLabel.Text = tostring(invState.coins or 0)
-	local isPostShiftLobby = (st :: ClientState).phase == "Result"
+	local phase = (st :: ClientState).phase
+	local shopOpenAllowed = (phase ~= "GameOver" and phase ~= "Lobby")
 	local maxSlots = invState.maxSlots or GameConfig.INVENTORY_MAX_SLOTS
 	local filledSlots = invState.filledSlots or 0
 	local invFull = filledSlots >= maxSlots
@@ -905,7 +961,7 @@ local function refreshShopContent()
 				card.descLabel.Text = string.format("Memulihkan <font color='#FBB03B'>+%d%%</font> Sanity", itemData.sanityRestore or 0)
 			end
 
-			local canBuy = isPostShiftLobby
+			local canBuy = shopOpenAllowed
 				and ((itemData.shopStock or 0) > 0)
 				and (not invFull)
 				and ((invState.coins or 0) >= (itemData.price or 0))
@@ -918,7 +974,7 @@ local function refreshShopContent()
 				card.buyBtn.Text = "Tas Penuh"
 				card.buyBtn.BackgroundColor3 = COLOR_BTN_DISABLED
 				card.buyBtn.TextColor3 = COLOR_TEXT_MUTED
-			elseif not isPostShiftLobby then
+			elseif not shopOpenAllowed then
 				card.buyBtn.Text = string.format("%d Coins", itemData.price or 0)
 				card.buyBtn.BackgroundColor3 = COLOR_BTN_DISABLED
 				card.buyBtn.TextColor3 = COLOR_TEXT_MUTED
@@ -1070,14 +1126,22 @@ function UIController.Refresh()
 	shopFrame.Visible = shopOpen and not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
 	cctvOverlay.Visible = cctvOpen and not isLobby
 
-	-- 3. Ikon Kanan Atas & Panel Ceklis Kertas
+	-- 3. Ikon Kanan Atas & Panel Ceklis Kertas (Saat Shift 5 Investigasi, tombol ceklis membuka/tutup TujuanCard)
+	local isShift5Inv = (localPlayer:GetAttribute("Shift5InvestigationActive") == true)
+	if not isShift5Inv then
+		if isLobby or isGameOver then
+			AudioController.SetShiftBgmActive(false, false)
+		else
+			AudioController.SetShiftBgmActive(true, false)
+		end
+	end
 	if checklistIconBtn then
 		checklistIconBtn.Visible = not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
 	end
 	if shopIconBtn then
 		shopIconBtn.Visible = not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
 	end
-	checklistFrame.Visible = notesOpen and not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
+	checklistFrame.Visible = notesOpen and not isShift5Inv and not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
 
 	if checklistFrame.Visible then
 		local noteSections: { string } = {}
@@ -1089,15 +1153,15 @@ function UIController.Refresh()
 					rowUi.row.Visible = true
 					rowUi.itemLabel.Text = "* " .. item.label
 					if item.status == "Cocok" then
-						rowUi.checkBtn.Text = "✓"
+						rowUi.checkBtn.Text = "V"
 						rowUi.checkBtn.TextColor3 = Color3.fromRGB(28, 132, 54)
 						rowUi.crossBtn.Text = ""
 					elseif item.status == "Janggal" then
 						rowUi.checkBtn.Text = ""
-						rowUi.crossBtn.Text = "✕"
+						rowUi.crossBtn.Text = "X"
 						rowUi.crossBtn.TextColor3 = Color3.fromRGB(185, 34, 34)
 					elseif item.status == "Dilakukan" then
-						rowUi.checkBtn.Text = "•"
+						rowUi.checkBtn.Text = "*"
 						rowUi.checkBtn.TextColor3 = Color3.fromRGB(115, 88, 36)
 						rowUi.crossBtn.Text = ""
 					else
@@ -1111,7 +1175,7 @@ function UIController.Refresh()
 
 			local notesList = curVis.findingsNotes or {}
 			if #notesList > 0 then
-				table.insert(noteSections, "Catatan Temuan:\n• " .. table.concat(notesList, "\n• "))
+				table.insert(noteSections, "Catatan Temuan:\n- " .. table.concat(notesList, "\n- "))
 			else
 				table.insert(noteSections, "Catatan Temuan:\n(Periksa pengunjung di loket)")
 			end
@@ -1135,12 +1199,12 @@ function UIController.Refresh()
 		if invg then
 			local invgLines: { string } = {}
 			for _, ev in ipairs(invg.collectedEvidence or {}) do
-				table.insert(invgLines, string.format("✓ [%s] %s", ev.building, ev.title))
+				table.insert(invgLines, string.format("[v] [%s] %s", ev.building, ev.title))
 			end
 			for _, f in ipairs(invg.findings or {}) do
 				if f.triggerType ~= "Evidence" then
-					local detail = if f.note ~= "" then (" — " .. f.note) else ""
-					table.insert(invgLines, string.format("• [%s] %s%s", f.building, f.title, detail))
+					local detail = if f.note ~= "" then (" - " .. f.note) else ""
+					table.insert(invgLines, string.format("- [%s] %s%s", f.building, f.title, detail))
 				end
 			end
 			if #invgLines > 0 or (invg.totalRegisteredCount or 0) > 0 then
@@ -1196,8 +1260,8 @@ function UIController.Refresh()
 					anyOwned = true
 				end
 				slotUi.button.Visible = true
-				slotUi.countLabel.Visible = owned
-				slotUi.countLabel.Text = if owned then "1" else ""
+				slotUi.countLabel.Visible = false
+				slotUi.countLabel.Text = ""
 				slotUi.button.BackgroundColor3 = if isEquipped
 					then Color3.fromRGB(22, 80, 99)
 					elseif owned then Color3.fromRGB(38, 42, 48)
@@ -1283,6 +1347,14 @@ function UIController.Refresh()
 	else
 		cctvHintBanner.Visible = false
 	end
+
+	-- Efek visual CCTV anomali hampir sempurna: tubuh & pakaian tampak hitam pekat satu badan di kamera CCTV
+	local shouldApplyBlackBody = cctvOpen
+		and (not isBlackoutNow)
+		and (curVis ~= nil)
+		and (curVis.profile ~= nil)
+		and (curVis.profile.cctvBlackBody == true)
+	syncVisitorCctvBlackBody(shouldApplyBlackBody)
 
 	-- 7. Transkrip Telepon Asrama
 	if phoneTranscriptLabel and not isCallingPhone then
@@ -1403,7 +1475,7 @@ function UIController.Refresh()
 		or cctvOpen
 	CameraController.SetCursorPanelForcedFree(anyModalPanelOpen)
 
-	-- Update tampilan pixel-art barang yang sedang dipegang di tangan kanan bawah
+	-- Update tampilan pixel-art barang yang sedang dipegang di tangan kanan bawah (tanpa tombol/petunjuk klik)
 	if heldItemView then
 		local showHeld = (equippedId ~= nil)
 			and (not isLobby)
@@ -1412,33 +1484,12 @@ function UIController.Refresh()
 			and (not isGameOver)
 			and (not anyModalPanelOpen)
 		heldItemView.Visible = showHeld
+		if useHeldItemBtn then
+			useHeldItemBtn.Visible = false
+		end
 		if showHeld and equippedId then
 			for idKey, sprFrame in pairs(heldSprites) do
 				sprFrame.Visible = (idKey == equippedId)
-			end
-			if useHeldItemBtn then
-				local isTouchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-				if equippedLiveCd > 0 then
-					useHeldItemBtn.Text = string.format("Cooldown %ds", equippedLiveCd)
-					useHeldItemBtn.BackgroundColor3 = COLOR_BTN_DISABLED
-					useHeldItemBtn.TextColor3 = COLOR_TEXT_MUTED
-				elseif isPostShiftLobby then
-					useHeldItemBtn.Text = "Dipegang"
-					useHeldItemBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
-					useHeldItemBtn.TextColor3 = COLOR_TEXT_MUTED
-				elseif equippedId == "Pentungan" then
-					useHeldItemBtn.Text = if isTouchOnly then "Ayunkan [Ketuk]" else "Ayunkan [Klik / F]"
-					useHeldItemBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
-					useHeldItemBtn.TextColor3 = COLOR_ICE_WHITE
-				elseif equippedId == "AirPutih" then
-					useHeldItemBtn.Text = if isTouchOnly then "Minum Air [Ketuk]" else "Minum Air [Klik / F]"
-					useHeldItemBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
-					useHeldItemBtn.TextColor3 = COLOR_ICE_WHITE
-				else
-					useHeldItemBtn.Text = if isTouchOnly then "Gunakan [Ketuk]" else "Gunakan [Klik / F]"
-					useHeldItemBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
-					useHeldItemBtn.TextColor3 = COLOR_ICE_WHITE
-				end
 			end
 		end
 	end
@@ -1522,7 +1573,7 @@ function UIController.OnCutsceneEvent(cutsceneType: string, payload: any)
 		if attackVignetteFrame then
 			attackVignetteFrame.Visible = false
 		end
-		AudioController.PlayItemConsumeSound()
+		AudioController.PlayBatonHitSound()
 		UIController.Refresh()
 	elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_ENDING then
 		UIController.CloseAllPanels()
@@ -1552,6 +1603,22 @@ function UIController.TriggerJumpscare(data: any)
 			tostring(data.anomalyType or "Anomali")
 		)
 		gameOverDescLabel.Text = tostring(data.explanation or "Kamu gagal bertahan hidup hingga akhir shift malam.")
+	end
+
+	-- Di akhir Shift 5 (tertangkap OwO / Shift 5), tampilkan tombol Kembali ke Lobby saja
+	local isShift5End = (data ~= nil) and (data.isOwOCaught == true or tonumber(data.shiftNumber) == 5)
+	if gameOverRetryBtn and gameOverBackLobbyBtn then
+		if isShift5End then
+			gameOverRetryBtn.Visible = false
+			gameOverBackLobbyBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+			gameOverBackLobbyBtn.Position = UDim2.new(0.5, 0, 1, -45)
+			gameOverBackLobbyBtn.Size = UDim2.new(0, 300, 0, 42)
+		else
+			gameOverRetryBtn.Visible = true
+			gameOverBackLobbyBtn.AnchorPoint = Vector2.new(1, 0)
+			gameOverBackLobbyBtn.Position = UDim2.new(1, -28, 1, -66)
+			gameOverBackLobbyBtn.Size = UDim2.new(0, 272, 0, 42)
+		end
 	end
 
 	gameOverFrame.Visible = true
@@ -1799,6 +1866,11 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	end)
 
 	checklistIconBtn.MouseButton1Click:Connect(function()
+		if localPlayer:GetAttribute("Shift5InvestigationActive") == true then
+			local curSeq = tonumber(localPlayer:GetAttribute("Shift5TujuanToggleSeq")) or 0
+			localPlayer:SetAttribute("Shift5TujuanToggleSeq", curSeq + 1)
+			return
+		end
 		notesOpen = not notesOpen
 		if notesOpen then
 			shopOpen = false
@@ -1829,187 +1901,52 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 		UIController.Refresh()
 	end)
 
-	-- Helper pixel-art Botol Air Putih (sesuai gaya pixel-art Kopi/Teh/Mie/Pentungan)
-	local function createAirPutihPixelFrame(name: string, parent: Instance, scaleMult: number?): Frame
-		local container = Instance.new("Frame")
-		container.Name = name
-		container.Size = UDim2.new(1, 0, 1, 0)
-		container.BackgroundTransparency = 1
-		container.Parent = parent
-
-		local s = scaleMult or 1
-		local function px(x: number, y: number, w: number, h: number, col: Color3, z: number?)
-			local f = Instance.new("Frame")
-			f.BorderSizePixel = 0
-			f.BackgroundColor3 = col
-			f.Position = UDim2.new(0.5, math.floor((x - 16) * s), 0.5, math.floor((y - 16) * s))
-			f.Size = UDim2.new(0, math.max(1, math.floor(w * s)), 0, math.max(1, math.floor(h * s)))
-			f.ZIndex = z or 2
-			f.Parent = container
-		end
-
-		local outline = Color3.fromRGB(16, 34, 52)
-		local capBlue = Color3.fromRGB(42, 138, 224)
-		local capLight = Color3.fromRGB(110, 198, 255)
-		local glass = Color3.fromRGB(210, 240, 255)
-		local water = Color3.fromRGB(92, 188, 248)
-		local waterDeep = Color3.fromRGB(54, 148, 220)
-		local shine = Color3.fromRGB(246, 252, 255)
-		local labelBg = Color3.fromRGB(242, 248, 252)
-		local labelBand = Color3.fromRGB(36, 128, 212)
-
-		-- Outline botol
-		px(12, 3, 8, 4, outline, 1)
-		px(11, 7, 10, 3, outline, 1)
-		px(9, 10, 14, 19, outline, 1)
-		-- Tutup botol biru
-		px(13, 4, 6, 3, capBlue, 2)
-		px(13, 4, 2, 2, capLight, 3)
-		-- Leher botol
-		px(12, 7, 8, 3, glass, 2)
-		-- Badan botol & air
-		px(10, 11, 12, 17, glass, 2)
-		px(10, 14, 12, 14, water, 3)
-		px(10, 23, 12, 5, waterDeep, 4)
-		-- Label tengah
-		px(10, 16, 12, 5, labelBg, 5)
-		px(10, 18, 12, 2, labelBand, 6)
-		-- Kilau kaca
-		px(11, 11, 2, 14, shine, 7)
-
-		return container
-	end
-
-	-- Hotbar Inventory (6 Slot Non-Stacking: Slot1..Slot6)
+	-- Hotbar Inventory (6 Slot Non-Stacking statis di StarterGui: Slot1..Slot6)
 	hotbarContainer = hudFrame:WaitForChild("HotbarContainer") :: Frame
-	local baseSlotButtons: { [number]: TextButton } = {}
-	local iconTemplates: { [string]: Frame } = {}
-	local templateSourceMap = {
-		[1] = "Kopi",
-		[2] = "Teh",
-		[3] = "Mie",
-		[4] = "Pentungan",
-	}
-
-	for i = 1, 4 do
-		local sBtn = hotbarContainer:FindFirstChild("Slot" .. tostring(i))
-		if sBtn and sBtn:IsA("TextButton") then
-			baseSlotButtons[i] = sBtn
-			local origIcon = sBtn:FindFirstChild("IconContainer")
-			if origIcon and origIcon:IsA("Frame") then
-				local tmpl = origIcon:Clone()
-				tmpl.Name = "Template_" .. templateSourceMap[i]
-				tmpl.Visible = false
-				iconTemplates[templateSourceMap[i]] = tmpl
-				origIcon:Destroy()
-			end
-		end
-	end
-
-	-- Sembunyikan EmptySlot5..7 bawaan dan buat Slot5 & Slot6 dari klon Slot1
-	for eIdx = 5, 7 do
-		local emp = hotbarContainer:FindFirstChild("EmptySlot" .. tostring(eIdx))
-		if emp and emp:IsA("Frame") then
-			emp.Visible = false
-			table.insert(emptyHotbarSlots, emp)
-		end
-	end
-
-	local slot1Proto = baseSlotButtons[1]
-	for i = 5, GameConfig.INVENTORY_MAX_SLOTS do
-		local existing = hotbarContainer:FindFirstChild("Slot" .. tostring(i))
-		if existing and existing:IsA("TextButton") then
-			baseSlotButtons[i] = existing
-		elseif slot1Proto then
-			local clonedSlot = slot1Proto:Clone()
-			clonedSlot.Name = "Slot" .. tostring(i)
-			clonedSlot.LayoutOrder = i
-			local clonedIcon = clonedSlot:FindFirstChild("IconContainer")
-			if clonedIcon then
-				clonedIcon:Destroy()
-			end
-			local kLbl = clonedSlot:FindFirstChild("KeyLabel")
-			if kLbl and kLbl:IsA("TextLabel") then
-				kLbl.Text = tostring(i)
-			end
-			clonedSlot.Parent = hotbarContainer
-			baseSlotButtons[i] = clonedSlot
-		end
-	end
-
 	local allItemKeys = { "AirPutih", "Teh", "Kopi", "Mie", "Pentungan" }
 	for idx = 1, GameConfig.INVENTORY_MAX_SLOTS do
-		local slotBtn = baseSlotButtons[idx]
-		if slotBtn then
-			slotBtn.LayoutOrder = idx
-			local slotStroke = slotBtn:FindFirstChildOfClass("UIStroke")
-			local keyLbl = slotBtn:FindFirstChild("KeyLabel") :: TextLabel?
-			if keyLbl then
-				keyLbl.Text = tostring(idx)
-			end
-			local countLbl = slotBtn:WaitForChild("CountLabel") :: TextLabel
-			local cdOverlay = slotBtn:WaitForChild("CooldownOverlay") :: Frame
-			local cdLbl = cdOverlay:WaitForChild("CooldownLabel") :: TextLabel
-
-			local oldDyn = slotBtn:FindFirstChild("DynamicIcons")
-			if oldDyn then
-				oldDyn:Destroy()
-			end
-			local dynHolder = Instance.new("Frame")
-			dynHolder.Name = "DynamicIcons"
-			dynHolder.Size = UDim2.new(1, 0, 1, 0)
-			dynHolder.BackgroundTransparency = 1
-			dynHolder.ZIndex = 2
-			dynHolder.Parent = slotBtn
-
-			local slotItemIcons: { [string]: Frame } = {}
-			for _, itemKey in ipairs(allItemKeys) do
-				if itemKey == "AirPutih" then
-					local waterFrame = createAirPutihPixelFrame("Icon_AirPutih", dynHolder, 1.35)
-					waterFrame.Visible = false
-					slotItemIcons["AirPutih"] = waterFrame
-				elseif iconTemplates[itemKey] then
-					local icClone = iconTemplates[itemKey]:Clone()
-					icClone.Name = "Icon_" .. itemKey
-					icClone.Visible = false
-					icClone.Parent = dynHolder
-					slotItemIcons[itemKey] = icClone
-				end
-			end
-
-			slotBtn.Visible = false
-			slotBtn.MouseButton1Click:Connect(function()
-				UIController.ToggleEquipSlot(idx)
-			end)
-			hotbarSlots[idx] = {
-				button = slotBtn,
-				stroke = slotStroke,
-				keyLabel = keyLbl,
-				countLabel = countLbl,
-				cooldownOverlay = cdOverlay,
-				cooldownLabel = cdLbl,
-				itemIcons = slotItemIcons,
-			}
+		local slotBtn = hotbarContainer:WaitForChild("Slot" .. tostring(idx)) :: TextButton
+		slotBtn.LayoutOrder = idx
+		local slotStroke = slotBtn:FindFirstChildOfClass("UIStroke")
+		local keyLbl = slotBtn:FindFirstChild("KeyLabel") :: TextLabel?
+		if keyLbl then
+			keyLbl.Text = tostring(idx)
 		end
+		local countLbl = slotBtn:WaitForChild("CountLabel") :: TextLabel
+		countLbl.Visible = false
+		local cdOverlay = slotBtn:WaitForChild("CooldownOverlay") :: Frame
+		local cdLbl = cdOverlay:WaitForChild("CooldownLabel") :: TextLabel
+
+		local dynHolder = slotBtn:WaitForChild("DynamicIcons") :: Frame
+		local slotItemIcons: { [string]: Frame } = {}
+		for _, itemKey in ipairs(allItemKeys) do
+			local icFrame = dynHolder:WaitForChild("Icon_" .. itemKey) :: Frame
+			icFrame.Visible = false
+			slotItemIcons[itemKey] = icFrame
+		end
+
+		slotBtn.Visible = false
+		slotBtn.MouseButton1Click:Connect(function()
+			UIController.ToggleEquipSlot(idx)
+		end)
+		hotbarSlots[idx] = {
+			button = slotBtn,
+			stroke = slotStroke,
+			keyLabel = keyLbl,
+			countLabel = countLbl,
+			cooldownOverlay = cdOverlay,
+			cooldownLabel = cdLbl,
+			itemIcons = slotItemIcons,
+		}
 	end
 	hotbarContainer.Visible = false
 
-	-- Tampilan Pixel-Art Item yang Dipegang di Tangan (First-Person Viewmodel 2D di StarterGui)
+	-- Tampilan Pixel-Art Item yang Dipegang di Tangan (First-Person Viewmodel 2D statis di StarterGui)
 	heldItemView = hudFrame:WaitForChild("HeldItemView") :: Frame
 	heldItemView.Visible = false
 	heldSpriteHolder = heldItemView:WaitForChild("SpriteHolder") :: Frame
-
-	local existingAirHeld = heldSpriteHolder:FindFirstChild("HeldSprite_AirPutih")
-	local airHeldFrame: Frame
-	if existingAirHeld and existingAirHeld:IsA("Frame") then
-		airHeldFrame = existingAirHeld
-	else
-		airHeldFrame = createAirPutihPixelFrame("HeldSprite_AirPutih", heldSpriteHolder, 5.2)
-		airHeldFrame.Visible = false
-	end
-
 	heldSprites = {
-		AirPutih = airHeldFrame,
+		AirPutih = heldSpriteHolder:WaitForChild("HeldSprite_AirPutih") :: Frame,
 		Kopi = heldSpriteHolder:WaitForChild("HeldSprite_Kopi") :: Frame,
 		Teh = heldSpriteHolder:WaitForChild("HeldSprite_Teh") :: Frame,
 		Mie = heldSpriteHolder:WaitForChild("HeldSprite_Mie") :: Frame,
@@ -2017,6 +1954,7 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	}
 	heldTapUseBtn = heldItemView:WaitForChild("TapUseBtn") :: TextButton
 	useHeldItemBtn = heldItemView:WaitForChild("UseHeldItemBtn") :: TextButton
+	useHeldItemBtn.Visible = false
 	heldTapUseBtn.MouseButton1Click:Connect(function()
 		UIController.UseEquippedItem()
 	end)
@@ -2350,6 +2288,10 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 				and (latestState.phase == "Active" or latestState.phase == "WaitingForGate")
 			then
 				sendAction(RemoteNames.ACTIONS.CALL_DORM, { roomCode = numToCall })
+				if numToCall == "505" then
+					phoneOpen = false
+					UIController.Refresh()
+				end
 			end
 		end)
 	end)
@@ -2386,34 +2328,13 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	local itemsGrid = itemsSec:WaitForChild("ItemsGrid") :: Frame
 	shopItemCards = {}
 
-	-- Pastikan kartu AirPutih tersedia di Warung Malam (klon dari ItemCard_Teh jika belum ada di XML)
-	local existingAirCard = itemsGrid:FindFirstChild("ItemCard_AirPutih")
-	if not existingAirCard then
-		local tehCardRef = itemsGrid:FindFirstChild("ItemCard_Teh")
-		if tehCardRef and tehCardRef:IsA("Frame") then
-			local airCard = tehCardRef:Clone()
-			airCard.Name = "ItemCard_AirPutih"
-			airCard.LayoutOrder = 0
-			local oldIconHolder = airCard:FindFirstChild("IconContainer") or airCard:FindFirstChild("IconBox")
-			if oldIconHolder and oldIconHolder:IsA("Frame") then
-				for _, ch in ipairs(oldIconHolder:GetChildren()) do
-					if not ch:IsA("UICorner") and not ch:IsA("UIStroke") then
-						ch:Destroy()
-					end
-				end
-				createAirPutihPixelFrame("AirPutihShopIcon", oldIconHolder, 1.8)
-			end
-			airCard.Parent = itemsGrid
-		end
-	end
-
 	for _, itemId in ipairs(GameConfig.SHOP_ITEM_ORDER) do
 		local cardInst = itemsGrid:FindFirstChild("ItemCard_" .. itemId)
 		if cardInst and cardInst:IsA("Frame") then
 			local bBtn = cardInst:WaitForChild("BuyBtn") :: TextButton
 			bBtn.MouseButton1Click:Connect(function()
-				if not latestState or latestState.phase ~= "Result" then
-					showFeedbackToast("Warung Malam hanya dapat dibeli setelah shift selesai!", false)
+				if not latestState or latestState.phase == "GameOver" or latestState.phase == "Lobby" then
+					showFeedbackToast("Toko hanya dapat digunakan saat sedang bertugas!", false)
 					return
 				end
 				if sendAction then
@@ -2431,13 +2352,15 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 		end
 	end
 
+	-- Sembunyikan bagian Upgrades saja sesuai desain Toko
 	local upgSec = shopScroll:WaitForChild("UpgradesSection") :: Frame
+	upgSec.Visible = false
 	local upgGrid = upgSec:WaitForChild("UpgradesGrid") :: Frame
 	for _, upgName in ipairs({ "Upg_ExtraInv", "Upg_SanityBoost", "Upg_SpeedPill", "Upg_Flashlight", "Upg_ExtraCoins", "Upg_SuperShoes" }) do
 		local card = upgGrid:WaitForChild(upgName) :: Frame
 		local bBtn = card:WaitForChild("BuyBtn") :: TextButton
 		bBtn.MouseButton1Click:Connect(function()
-			showFeedbackToast("Upgrade Robux belum aktif (Developer Product belum diatur).", false)
+			showFeedbackToast("Upgrade belum tersedia.", false)
 		end)
 	end
 
@@ -2867,6 +2790,7 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	gameOverDescLabel = gameOverCard:WaitForChild("GameOverDescLabel") :: TextLabel
 
 	local retryBtn = gameOverCard:WaitForChild("RetryShiftBtn") :: TextButton
+	gameOverRetryBtn = retryBtn
 	retryBtn.MouseButton1Click:Connect(function()
 		AudioController.StopHorrorSounds()
 		AudioController.StopShift5ChaseAudio()
@@ -2877,6 +2801,7 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	end)
 
 	local backLobbyBtn = gameOverCard:WaitForChild("BackLobbyBtn") :: TextButton
+	gameOverBackLobbyBtn = backLobbyBtn
 	backLobbyBtn.MouseButton1Click:Connect(function()
 		AudioController.StopHorrorSounds()
 		AudioController.StopShift5ChaseAudio()
@@ -3189,7 +3114,7 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	closeInfoBtn.Size = UDim2.new(0, 30, 0, 30)
 	closeInfoBtn.Position = UDim2.new(1, -46, 0, 18)
 	closeInfoBtn.BackgroundColor3 = Color3.fromRGB(24, 56, 74)
-	closeInfoBtn.Text = "✕"
+	closeInfoBtn.Text = "X"
 	closeInfoBtn.TextColor3 = COLOR_ICE_WHITE
 	closeInfoBtn.Font = Enum.Font.GothamBold
 	closeInfoBtn.TextSize = 14

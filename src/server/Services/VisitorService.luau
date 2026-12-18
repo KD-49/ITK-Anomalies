@@ -1021,6 +1021,13 @@ function VisitorService.ChaseAndAttackPlayer(
 			if chaseResolved or chaseGen ~= motionGeneration or not targetNpc or not targetNpc.Parent or not rootPart or not rootPart.Parent then
 				return false
 			end
+			-- Pentungan hanya mengenai anomali jika jaraknya sudah cukup dekat (<= 14 stud), tidak dari jauh!
+			local pHrp = getClosestPlayerHrp(rootPart.Position)
+			local targetPos = if pHrp then pHrp.Position else MapWaypoints.LOKET_PROMPT_POS
+			local flatDiff = Vector3.new(targetPos.X - rootPart.Position.X, 0, targetPos.Z - rootPart.Position.Z)
+			if flatDiff.Magnitude > 14.0 then
+				return false
+			end
 			if not onCheckPentunganDefend() then
 				return false
 			end
@@ -1035,9 +1042,7 @@ function VisitorService.ChaseAndAttackPlayer(
 			end
 			chaseConn = nil
 
-			local pHrp = getClosestPlayerHrp(rootPart.Position)
-			local targetPos = if pHrp then pHrp.Position else MapWaypoints.LOKET_PROMPT_POS
-			local dir = safeFlatUnit(targetPos - rootPart.Position, Vector3.new(0, 0, -1))
+			local dir = safeFlatUnit(flatDiff, Vector3.new(0, 0, -1))
 			playKnockbackDefend(dir)
 			return true
 		end

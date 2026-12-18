@@ -9,6 +9,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
@@ -42,7 +43,7 @@ local function findStudioSoundByKeywords(keywords: { string }, excludeKeywords: 
 	local roots: { Instance } = { SoundService, ReplicatedStorage }
 	for _, root in ipairs(roots) do
 		for _, desc in ipairs(root:GetDescendants()) do
-			if desc:IsA("Sound") and normalizeAssetId(desc.SoundId) ~= "" then
+			if desc:IsA("Sound") and normalizeAssetId(desc.SoundId) ~= "" and string.sub(desc.Name, 1, 7) ~= "Shift5_" then
 				local low = string.lower(desc.Name)
 				local excluded = false
 				if excludeKeywords then
@@ -90,6 +91,26 @@ local function resolveSorryYeSoundId(): string
 	return ""
 end
 
+local function resolveAntekAsingSoundId(): string
+	local cfgId = normalizeAssetId(GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.ANTEK_ASING_ID)
+	if cfgId ~= "" then
+		return cfgId
+	end
+	local sbId = normalizeAssetId(
+		GameConfig.SHIFT5_AUDIO
+			and GameConfig.SHIFT5_AUDIO.SOUNDBOARD_IDS
+			and GameConfig.SHIFT5_AUDIO.SOUNDBOARD_IDS.AntekAsing
+	)
+	if sbId ~= "" then
+		return sbId
+	end
+	local found = findStudioSoundByKeywords({ "antek", "asing", "heyantek" }, { "sorry", "memory" })
+	if found then
+		return normalizeAssetId(found.SoundId)
+	end
+	return ""
+end
+
 type SoundboardEntry = {
 	key: string,
 	soundId: string,
@@ -127,6 +148,8 @@ local function collectSoundboardPool(): { SoundboardEntry }
 		"suram",
 		"dolar",
 		"dollar",
+		"rakyat",
+		"desa",
 		"pikirin",
 		"soundboard",
 		"meme",
@@ -135,7 +158,7 @@ local function collectSoundboardPool(): { SoundboardEntry }
 	local roots: { Instance } = { SoundService, ReplicatedStorage }
 	for _, root in ipairs(roots) do
 		for _, desc in ipairs(root:GetDescendants()) do
-			if desc:IsA("Sound") and normalizeAssetId(desc.SoundId) ~= "" then
+			if desc:IsA("Sound") and normalizeAssetId(desc.SoundId) ~= "" and string.sub(desc.Name, 1, 7) ~= "Shift5_" then
 				local low = string.lower(desc.Name)
 				local parentLow = if desc.Parent then string.lower(desc.Parent.Name) else ""
 				local isExcluded = string.find(low, "sorry", 1, true) ~= nil
@@ -162,7 +185,21 @@ local function collectSoundboardPool(): { SoundboardEntry }
 end
 
 function AudioController.Init()
-	-- Siap digunakan oleh seluruh controller client
+	-- Pastikan template Sound di SoundService tidak berbunyi sendiri saat game baru mulai
+	local templateKeywords = { "memory", "sorry", "antek", "jokowi", "dolar", "rakyat" }
+	for _, desc in ipairs(SoundService:GetDescendants()) do
+		if desc:IsA("Sound") and string.sub(desc.Name, 1, 7) ~= "Shift5_" then
+			local low = string.lower(desc.Name)
+			for _, kw in ipairs(templateKeywords) do
+				if string.find(low, kw, 1, true) then
+					if desc.Playing then
+						desc:Stop()
+					end
+					break
+				end
+			end
+		end
+	end
 end
 
 function AudioController.StopHorrorSounds()
@@ -201,36 +238,114 @@ function AudioController.StopShift5ChaseAudio()
 	end
 end
 
-function AudioController.StartShift5ChaseAudio()
-	AudioController.StopShift5ChaseAudio()
-	local myToken = shift5ChaseToken
-
-	-- 1. Putar lagu "Memory of Me" berulang otomatis (Looped + safety Ended replay)
-	local musicId = resolveMemoryOfMeSoundId()
-	if musicId ~= "" then
-		local music = Instance.new("Sound")
-		music.Name = "Shift5_MemoryOfMe"
-		music.SoundId = musicId
-		music.Volume = (GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.MEMORY_OF_ME_VOLUME) or 0.58
-		music.Looped = true
-		music.Parent = SoundService
-		shift5MusicSound = music
-		music:Play()
-
-		music.Ended:Connect(function()
-			if myToken == shift5ChaseToken and shift5MusicSound == music and music.Parent then
-				music.TimePosition = 0
-				music:Play()
+-- Atur backsound "Memory of Me": pelan saat shift biasa (0.16), sedikit lebih jelas saat investigasi/kejaran OwO (0.30)
+function AudioController.SetShiftBgmActive(active: boolean, isChaseOrShift5: boolean?)
+	if not active then
+		if shift5MusicSound then
+			if shift5MusicSound.Parent then
+				shift5MusicSound:Stop()
+				shift5MusicSound:Destroy()
 			end
-		end)
+			shift5MusicSound = nil
+		end
+		return
 	end
 
-	-- 2. Soundboard acak di sela-sela pengejaran dengan jeda agak lama (TIDAK termasuk "Sorry ye")
+	local targetVol = if isChaseOrShift5
+		then ((GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.MEMORY_OF_ME_VOLUME) or 0.30)
+		else ((GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.SHIFT_BGM_VOLUME) or 0.16)
+
+	if shift5MusicSound and shift5MusicSound.Parent and shift5MusicSound.IsPlaying then
+		if math.abs(shift5MusicSound.Volume - targetVol) > 0.01 then
+			TweenService:Create(
+				shift5MusicSound,
+				TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{ Volume = targetVol }
+			):Play()
+		end
+		return
+	end
+
+	local musicId = resolveMemoryOfMeSoundId()
+	if musicId == "" then
+		return
+	end
+	if shift5MusicSound and shift5MusicSound.Parent then
+		shift5MusicSound:Stop()
+		shift5MusicSound:Destroy()
+	end
+	local myToken = shift5ChaseToken
+	local music = Instance.new("Sound")
+	music.Name = "Shift5_MemoryOfMe"
+	music.SoundId = musicId
+	music.Volume = targetVol
+	music.Looped = true
+	music.Parent = SoundService
+	shift5MusicSound = music
+	music:Play()
+
+	music.Ended:Connect(function()
+		if myToken == shift5ChaseToken and shift5MusicSound == music and music.Parent then
+			music.TimePosition = 0
+			music:Play()
+		end
+	end)
+end
+
+-- Mulai backsound "Memory of Me" (dipanggil saat layar gelap naik motor menuju gedung & tetap mengalun saat investigasi/dikejar OwO)
+function AudioController.StartShift5MusicOnly()
+	AudioController.SetShiftBgmActive(true, true)
+end
+
+-- Diputar saat OwO pertama kali melihat pemain: "Hey antek-antek asing!"
+function AudioController.PlayShift5SpottedAudio()
+	local antekId = resolveAntekAsingSoundId()
+	if antekId == "" then
+		return
+	end
+	if shift5ActiveSoundboard and shift5ActiveSoundboard.Parent then
+		shift5ActiveSoundboard:Stop()
+		shift5ActiveSoundboard:Destroy()
+	end
+	local snd = Instance.new("Sound")
+	snd.Name = "Shift5_OwOSpotted_AntekAsing"
+	snd.SoundId = antekId
+	snd.Volume = (GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.ANTEK_ASING_VOLUME) or 1.0
+	snd.Looped = false
+	snd.Parent = SoundService
+	shift5ActiveSoundboard = snd
+	snd:Play()
+	task.delay(6.0, function()
+		if snd and snd.Parent then
+			snd:Destroy()
+		end
+		if shift5ActiveSoundboard == snd then
+			shift5ActiveSoundboard = nil
+		end
+	end)
+end
+
+function AudioController.StartShift5ChaseAudio()
+	-- Jangan memutus lagu "Memory of Me" jika sudah mulai sejak layar gelap naik motor!
+	if shift5SoundboardThread then
+		local t = shift5SoundboardThread
+		shift5SoundboardThread = nil
+		if t ~= coroutine.running() then
+			pcall(task.cancel, t)
+		end
+	end
+	shift5ChaseToken += 1
+	local myToken = shift5ChaseToken
+
+	-- Pastikan "Memory of Me" berputar terus sebagai backsound investigasi & pengejaran OwO
+	AudioController.StartShift5MusicOnly()
+
+	-- Soundboard kata-kata OwO di sela-sela backsound saat mengejar (TIDAK termasuk "Sorry ye")
 	local owoCfg = GameConfig.SHIFT5_OWO
-	local initMin = if owoCfg then owoCfg.SOUNDBOARD_INITIAL_DELAY_MIN else 10
-	local initMax = if owoCfg then owoCfg.SOUNDBOARD_INITIAL_DELAY_MAX else 16
-	local gapMin = if owoCfg then owoCfg.SOUNDBOARD_INTERVAL_MIN else 18
-	local gapMax = if owoCfg then owoCfg.SOUNDBOARD_INTERVAL_MAX else 30
+	local initMin = if owoCfg then owoCfg.SOUNDBOARD_INITIAL_DELAY_MIN else 8
+	local initMax = if owoCfg then owoCfg.SOUNDBOARD_INITIAL_DELAY_MAX else 14
+	local gapMin = if owoCfg then owoCfg.SOUNDBOARD_INTERVAL_MIN else 14
+	local gapMax = if owoCfg then owoCfg.SOUNDBOARD_INTERVAL_MAX else 24
 
 	shift5SoundboardThread = task.spawn(function()
 		task.wait(math.random(initMin, initMax))
@@ -253,7 +368,7 @@ function AudioController.StartShift5ChaseAudio()
 					local sb = Instance.new("Sound")
 					sb.Name = "Shift5_Soundboard_" .. chosen.key
 					sb.SoundId = chosen.soundId
-					sb.Volume = (GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.SOUNDBOARD_VOLUME) or 0.9
+					sb.Volume = (GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.SOUNDBOARD_VOLUME) or 0.92
 					sb.Looped = false
 					sb.Parent = SoundService
 					shift5ActiveSoundboard = sb
@@ -355,8 +470,32 @@ function AudioController.PlayDialogueTypeSound()
 	playOneShot("rbxasset://sounds/clickfast.wav", 0.22, 0.85 + math.random() * 0.25, 0.12)
 end
 
+-- Suara sruput/minum untuk Air Putih, Teh, Kopi, dan makan Mie
+function AudioController.PlayDrinkSlurpSound(itemId: string?)
+	if itemId == "Mie" then
+		-- Suara seruput mie hangat
+		playOneShot("rbxasset://sounds/action_swim.mp3", 0.55, 1.45, 0.75)
+	elseif itemId == "Kopi" then
+		playOneShot("rbxasset://sounds/action_swim.mp3", 0.5, 1.25, 0.65)
+	elseif itemId == "Teh" then
+		playOneShot("rbxasset://sounds/action_swim.mp3", 0.5, 1.35, 0.65)
+	else
+		-- Air Putih
+		playOneShot("rbxasset://sounds/action_swim.mp3", 0.48, 1.55, 0.58)
+	end
+end
+
+-- Suara ayunan & hantaman "bug" Pentungan Satpam
+function AudioController.PlayBatonSwingSound()
+	playOneShot("rbxasset://sounds/swoosh.wav", 0.65, 0.92, 0.35)
+end
+
+function AudioController.PlayBatonHitSound()
+	playOneShot("rbxasset://sounds/impact_generic.mp3", 0.95, 0.72, 0.48)
+end
+
 function AudioController.PlayItemConsumeSound()
-	playOneShot("rbxasset://sounds/electronicpingshort.wav", 0.45, 1.1, 0.5)
+	AudioController.PlayDrinkSlurpSound("AirPutih")
 end
 
 return AudioController

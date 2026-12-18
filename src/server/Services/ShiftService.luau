@@ -618,9 +618,35 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 	elseif actionType == RemoteNames.ACTIONS.POWER_REPAIRED then
 		handlePowerRepaired(player, payload)
 	elseif actionType == RemoteNames.ACTIONS.CALL_DORM then
-		if phase == "Active" and type(payload.roomCode) == "string" and #payload.roomCode <= 16 then
-			lastPhoneResponse = VisitorService.CallDormRoom(payload.roomCode)
-			ShiftService.BroadcastState()
+		if (phase == "Active" or phase == "WaitingForGate") and type(payload.roomCode) == "string" and #payload.roomCode <= 16 then
+			local cleanCode = string.gsub(payload.roomCode, "%s+", "")
+			if cleanCode == "505" then
+				-- Easter Egg 505: langsung menuju penghujung Shift 5 (Jurnal Penyelidikan -> naik Motor ke Gedung)
+				shiftSessionId += 1
+				shiftNumber = 5
+				phase = "Active"
+				isTransitioning = false
+				wiringSession = nil
+				shiftReport = nil
+				gameOverData = nil
+				AnomalyService.ResetForShift(GameConfig.GetVisitorsForShift(5))
+				VisitorService.CleanupAllVisitors()
+				EnvironmentService.SetGateTutorialActive(false)
+				EnvironmentService.SetGateOpen(true)
+				EnvironmentService.SetPlayersMovementLocked(false)
+				lastPhoneResponse = "SALURAN DARURAT 505 TERHUBUNG: Laporan anomali akhir Shift 5 diterima!"
+				if openPanelEvent then
+					openPanelEvent:FireAllClients(RemoteNames.PANELS.CLOSE_LOKET)
+				end
+				Shift5InvestigationService.StartInvestigationPhase()
+				ShiftService.BroadcastState()
+			elseif phase == "Active" then
+				lastPhoneResponse = VisitorService.CallDormRoom(payload.roomCode)
+				ShiftService.BroadcastState()
+			else
+				lastPhoneResponse = "Buka gerbang terlebih dahulu untuk mulai shift (atau hubungi 505 untuk saluran darurat Shift 5)."
+				ShiftService.BroadcastState()
+			end
 		end
 	elseif actionType == RemoteNames.ACTIONS.BUY_ITEM then
 		if phase ~= "GameOver" and type(payload.itemId) == "string" and #payload.itemId <= 24 then
