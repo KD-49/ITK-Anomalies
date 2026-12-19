@@ -1,13 +1,19 @@
 --!strict
 -- GameConfig.luau
 -- Konfigurasi utama permainan ITK Anomalies:
--- 1. Progresi jumlah pengunjung bertahap: Shift 1 = 2 orang, Shift 2 & 3 = 4 orang, Shift 4+ = 6 orang
+-- 1. Progresi jumlah pengunjung bertahap: Shift 1 = 2 orang, Shift 2 = 3 orang, Shift 3 = 4 orang, Shift 4+ = 6 orang
 -- 2. Katalog Item Toko & Pos Satpam (Inventori maks 6 slot tanpa tumpuk):
 --    Air Putih (+5% Sanity, gratis dari Galon Dispenser Pos CD 60 dtk atau 20 Coins di Toko),
 --    Teh Hangat (+15% Sanity), Mie (+20% Sanity), Kopi Hitam (+35% Sanity),
 --    Pentungan (1x pakai usir anomali agresif), serta fasilitas Robux Pos Satpam.
 
 local GameConfig = {}
+
+GameConfig.MULTIPLAYER = {
+	MAX_PLAYERS = 4, -- Maksimal 4 pemain per sesi multiplayer
+	REVIVE_SANITY_RESTORE = 35, -- Sanity pemain yang dihidupkan kembali dengan Kopi
+	SHIFT5_RESPAWN_COOLDOWN = 30, -- Cooldown 30 detik sebelum hidup kembali di Shift 5 jika masih ada teman hidup
+}
 
 GameConfig.SHIFT = {
 	START_HOUR = 22, -- Shift mulai pukul 22:00 WITA
@@ -18,12 +24,15 @@ GameConfig.SHIFT = {
 
 -- Jumlah pengunjung bertahap sesuai shift:
 -- Shift 1 (Perkenalan) = 2 pengunjung
--- Shift 2 & Shift 3 = 4 pengunjung
+-- Shift 2 = 3 pengunjung
+-- Shift 3 = 4 pengunjung
 -- Shift 4, 5, dan seterusnya = 6 pengunjung
 function GameConfig.GetVisitorsForShift(shiftNumber: number): number
 	if shiftNumber <= 1 then
 		return 2
-	elseif shiftNumber <= 3 then
+	elseif shiftNumber == 2 then
+		return 3
+	elseif shiftNumber == 3 then
 		return 4
 	else
 		return 6
@@ -47,14 +56,15 @@ GameConfig.SANITY = {
 }
 
 GameConfig.SCORING = {
-	STARTING_COINS = 0, -- Di awal Shift 1 coins masih 0 (baru didapat setelah shift selesai)
-	BASE_SALARY = 80,
-	CORRECT_DECISION = 5,
-	ANOMALY_PASSED = -10,
-	NORMAL_REJECTED = -4,
-	RANK_S_BONUS = 50,
-	RANK_A_BONUS = 25,
-	MIN_SALARY = 50,
+	STARTING_COINS = 0, -- Di awal permainan coins masih 0 (disimpan permanen per pemain via DataStore)
+	BASE_SALARY = 25, -- Perolehan coin diperketat agar lebih menantang & berharga
+	CORRECT_DECISION = 3,
+	ANOMALY_PASSED = -12,
+	NORMAL_REJECTED = -5,
+	RANK_S_BONUS = 20,
+	RANK_A_BONUS = 10,
+	MIN_SALARY = 10,
+	SHIFT5_ESCAPE_BONUS = 45,
 }
 
 -- ID Developer Product / GamePass Robux untuk Mesin Kopi & Pentungan 3x Pakai di Pos Satpam
@@ -91,11 +101,17 @@ GameConfig.CHASE = {
 GameConfig.SHIFT5_OWO = {
 	PLAYER_WALK_SPEED = 16,
 	PLAYER_SPRINT_SPEED = 23.5, -- Kecepatan lari pemain saat menahan Shift
-	CHASE_SPEED = 20.5, -- Lebih cepat dari jalan biasa (16), tapi pemain bisa kabur dengan lari (Shift)
-	CATCH_DISTANCE = 3.6, -- Jarak horizontal tertangkap
+	PATROL_SPEED = 8.5, -- Kecepatan jalan biasa saat OwO berpatroli sebelum melihat pemain
+	INVESTIGATE_SPEED = 12.0, -- Kecepatan mencari ke lokasi terakhir pemain terlihat
+	CHASE_SPEED = 15.5, -- Lebih lambat sedikit dari jalan pemain (16), tetap berbahaya jika ragu/tersudut
+	VISION_RANGE = 72, -- Jarak pandang OwO mendeteksi pemain
+	HEARING_RANGE = 16, -- Jarak dengar di sekitar OwO (jika pemain terlalu dekat di belakangnya)
+	LOSE_SIGHT_SECONDS = 4.5, -- Detik kehilangan pandangan sebelum beralih mencari lokasi terakhir
+	CATCH_DISTANCE = 3.2, -- Jarak horizontal tertangkap
 	CATCH_MAX_Y_DIFF = 4.8, -- Maks selisih tinggi agar tidak menembus lantai
-	START_GRACE_SECONDS = 2.0, -- Jeda singkat setelah teleport sebelum OwO mulai berlari
-	CAUGHT_TO_GAMEOVER_DELAY = 2.4, -- Durasi cutscene + audio "Sorry ye" sebelum Game Over
+	START_GRACE_SECONDS = 2.0, -- Jeda singkat setelah teleport sebelum OwO mulai berpatroli
+	CAUGHT_TO_GAMEOVER_DELAY = 2.4, -- Durasi cutscene + audio "Sorry ye" sebelum Game Over / Respawn wait
+	RESPAWN_COOLDOWN = 30, -- Cooldown 30 detik sebelum hidup kembali di Shift 5 jika masih ada teman yang hidup
 	SOUNDBOARD_INITIAL_DELAY_MIN = 8, -- Jeda awal sebelum soundboard pertama (detik)
 	SOUNDBOARD_INITIAL_DELAY_MAX = 14,
 	SOUNDBOARD_INTERVAL_MIN = 14, -- Jeda antar soundboard saat mengejar (detik)
@@ -215,12 +231,27 @@ local pentunganDef: ItemDefinition = {
 	description = "Menyerang / mengusir 1 kali serangan Anomali Agresif.",
 }
 
+-- Item khusus investigasi Shift 5 (TIDAK dijual di toko)
+local kunciDef: ItemDefinition = {
+	id = "Kunci",
+	slot = 6,
+	name = "Kunci Ruangan",
+	icon = "🔑",
+	price = 0,
+	sanityRestore = 0,
+	cooldown = 0,
+	maxCarry = 1,
+	shopMaxStock = 0,
+	description = "Pegang kunci dari Hotbar (1-6) lalu dekati pintu ruangan terkunci dan tekan [E] untuk membukanya.",
+}
+
 GameConfig.ITEMS = {
 	AirPutih = airPutihDef,
 	Kopi = kopiDef,
 	Teh = tehDef,
 	Mie = mieDef,
 	Pentungan = pentunganDef,
+	Kunci = kunciDef,
 }
 
 local ITEM_BY_ID: { [string]: ItemDefinition } = {
@@ -229,6 +260,7 @@ local ITEM_BY_ID: { [string]: ItemDefinition } = {
 	Teh = tehDef,
 	Mie = mieDef,
 	Pentungan = pentunganDef,
+	Kunci = kunciDef,
 }
 
 GameConfig.SHOP_ITEM_ORDER = { "AirPutih", "Teh", "Kopi", "Mie", "Pentungan" }

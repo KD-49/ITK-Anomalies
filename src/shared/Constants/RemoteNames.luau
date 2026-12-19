@@ -27,6 +27,11 @@ local RemoteNames = {
 		SHIFT5_OWO_SPOTTED = "Shift5OwOSpotted",
 		SHIFT5_OWO_CAUGHT = "Shift5OwOCaught",
 		SHIFT5_CHASE_STOP = "Shift5ChaseStop",
+		SHIFT5_RESPAWN_WAIT = "Shift5RespawnWait",
+		SHIFT5_RESPAWNED = "Shift5Respawned",
+		SHIFT5_SFX = "Shift5Sfx",
+		PLAYER_DOWNED = "PlayerDowned",
+		PLAYER_REVIVED = "PlayerRevived",
 	},
 
 	ACTIONS = {

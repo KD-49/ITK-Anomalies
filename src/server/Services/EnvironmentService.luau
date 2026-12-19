@@ -931,7 +931,15 @@ function EnvironmentService.SetPlayersMovementLocked(locked: boolean)
 	for _, player in ipairs(Players:GetPlayers()) do
 		local char = player.Character
 		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+		if not locked and hrp and hrp:IsA("BasePart") then
+			hrp.Anchored = false
+		end
 		if hum then
+			if not locked then
+				hum.PlatformStand = false
+				hum.Sit = false
+			end
 			hum.WalkSpeed = if locked then 0 else 16
 			hum.JumpPower = if locked then 0 else 50
 		end

@@ -1192,6 +1192,10 @@ local function buildShiftCampusDataForVisitors(visitors: { VisitorProfile }): Sh
 		end
 	end
 
+	local function countTotalCampusRecords(): number
+		return #asramaList + #pinjamList + #kegiatanList + #dosenStafList + #paketList
+	end
+
 	local ranggaComing = keysPresent["N_RANGGA"] == true
 	for _, v in ipairs(visitors) do
 		local k = v.templateKey
@@ -1224,6 +1228,107 @@ local function buildShiftCampusDataForVisitors(visitors: { VisitorProfile }): Sh
 		end
 	end
 
+	-- Pastikan untuk setiap anomali non-peniru tetap ada data pembanding resmi di kategori yang relevan
+	-- sehingga jumlah Data Kampus selalu mengikuti jumlah pengunjung yang akan datang!
+	local targetTotal = #visitors
+	for _, v in ipairs(visitors) do
+		if countTotalCampusRecords() >= targetTotal then
+			break
+		end
+		local k = v.templateKey
+		if k == "A_DOSENGAIB" then
+			for idx = 1, #CampusDatabase.DosenDanStaf do
+				local before = countTotalCampusRecords()
+				addDosenStafByIndex(idx)
+				if countTotalCampusRecords() > before then
+					break
+				end
+			end
+		elseif k == "A_TEKNISIPALSU" then
+			local before = countTotalCampusRecords()
+			addPaketByIndex(2)
+			if countTotalCampusRecords() == before then
+				addPaketByIndex(1)
+			end
+		elseif k == "A_KURIRGAIB" then
+			local before = countTotalCampusRecords()
+			addPaketByIndex(1)
+			if countTotalCampusRecords() == before then
+				addPaketByIndex(2)
+			end
+		elseif k == "A_KATING" or k == "A_SALAHKAMPUS" or k == "A_PANITIASTRES" then
+			local addedOne = false
+			for idx = 1, #CampusDatabase.JadwalKegiatan do
+				local before = countTotalCampusRecords()
+				addKegiatanByIndex(idx, ranggaComing)
+				if countTotalCampusRecords() > before then
+					addedOne = true
+					break
+				end
+			end
+			if not addedOne then
+				for idx = 1, #CampusDatabase.PeminjamanRuangan do
+					local before = countTotalCampusRecords()
+					addPinjamByIndex(idx)
+					if countTotalCampusRecords() > before then
+						break
+					end
+				end
+			end
+		end
+	end
+
+	-- Jika jumlah data masih kurang dari jumlah pengunjung, lengkapi secara acak dari entri resmi yang belum dipakai
+	if countTotalCampusRecords() < targetTotal then
+		type PoolEntry = { cat: string, idx: number }
+		local unusedPool: { PoolEntry } = {}
+		for idx, r in ipairs(CampusDatabase.PenghuniAsrama) do
+			if not addedAsrama[r.kodeKamar] then
+				table.insert(unusedPool, { cat = "Asrama", idx = idx })
+			end
+		end
+		for idx, r in ipairs(CampusDatabase.PeminjamanRuangan) do
+			if not addedPinjam[r.nim] then
+				table.insert(unusedPool, { cat = "Pinjam", idx = idx })
+			end
+		end
+		for idx, r in ipairs(CampusDatabase.JadwalKegiatan) do
+			if not addedKegiatan[r.organisasi] then
+				table.insert(unusedPool, { cat = "Kegiatan", idx = idx })
+			end
+		end
+		for idx, r in ipairs(CampusDatabase.DosenDanStaf) do
+			if not addedDosenStaf[r.idStaf] then
+				table.insert(unusedPool, { cat = "DosenStaf", idx = idx })
+			end
+		end
+		for idx, r in ipairs(CampusDatabase.PaketDanPerbaikan) do
+			if not addedPaket[r.idPetugas] then
+				table.insert(unusedPool, { cat = "Paket", idx = idx })
+			end
+		end
+		for i = #unusedPool, 2, -1 do
+			local j = math.random(1, i)
+			unusedPool[i], unusedPool[j] = unusedPool[j], unusedPool[i]
+		end
+		for _, entry in ipairs(unusedPool) do
+			if countTotalCampusRecords() >= targetTotal then
+				break
+			end
+			if entry.cat == "Asrama" then
+				addAsramaByIndex(entry.idx)
+			elseif entry.cat == "Pinjam" then
+				addPinjamByIndex(entry.idx)
+			elseif entry.cat == "Kegiatan" then
+				addKegiatanByIndex(entry.idx, ranggaComing)
+			elseif entry.cat == "DosenStaf" then
+				addDosenStafByIndex(entry.idx)
+			elseif entry.cat == "Paket" then
+				addPaketByIndex(entry.idx)
+			end
+		end
+	end
+
 	return {
 		PenghuniAsrama = asramaList,
 		PeminjamanRuangan = pinjamList,
@@ -1244,7 +1349,9 @@ function VisitorGenerator.GenerateShiftRoster(count: number, shiftNum: number?):
 	local anomalyTargetCount = 0
 	if currentShift <= 1 then
 		anomalyTargetCount = 0
-	elseif currentShift == 2 or count <= 4 then
+	elseif currentShift == 2 or count == 3 then
+		anomalyTargetCount = 1
+	elseif currentShift == 3 or count == 4 then
 		anomalyTargetCount = math.random(1, 2)
 	else
 		anomalyTargetCount = math.random(2, 3)

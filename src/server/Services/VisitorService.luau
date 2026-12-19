@@ -6,6 +6,7 @@
 -- 3. Ceklis Catatan Shift ringkas (hanya garis besar pemeriksaan, dan item Telepon Asrama hanya muncul jika pengunjung berkaitan dengan asrama)
 -- 4. Pencocokan nomor keypad Telepon Asrama (101, 201, 104, 105) dari objek landline phone
 
+local PathfindingService = game:GetService("PathfindingService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -58,7 +59,7 @@ local currentVisitorIndex = 0
 local currentVisitor: CurrentVisitorState? = nil
 local motionGeneration = 0
 local activeMotionConnections: { RBXScriptConnection } = {}
-local activeChaseStrikeHandler: (() -> boolean)? = nil
+local activeChaseStrikeHandler: ((striker: Player) -> boolean)? = nil
 
 local function trackMotionConnection(conn: RBXScriptConnection)
 	table.insert(activeMotionConnections, conn)
@@ -888,13 +889,15 @@ local function morphNpcIntoAggressiveHorror(npc: Model)
 	hl.Parent = npc
 end
 
--- Cutscene sinematik: Anomali agresif berhenti, menoleh ke arah pemain, lalu mengejar dan menerkam/menggigit!
+-- Cutscene sinematik: Anomali agresif berhenti, menoleh ke arah SATU pemain target, lalu mengejar (pintar menghindari rintangan) dan menerkam/menggigit lalu menghilang!
 function VisitorService.ChaseAndAttackPlayer(
 	npc: Model?,
 	profile: VisitorGenerator.VisitorProfile,
-	onChaseStart: (npcModel: Model) -> (),
-	onCaughtOrBitten: (npcModel: Model) -> (),
-	onCheckPentunganDefend: () -> boolean,
+	preferredTarget: Player?,
+	isPlayerTargetable: ((player: Player) -> boolean)?,
+	onChaseStart: (npcModel: Model, targetPlayer: Player?) -> (),
+	onCaughtOrBitten: (npcModel: Model, victim: Player?) -> (),
+	onCheckPentunganDefend: (defender: Player) -> boolean,
 	onDefended: () -> ()
 )
 	disconnectAllMotion()
@@ -923,7 +926,7 @@ function VisitorService.ChaseAndAttackPlayer(
 
 	local rootPart = findBasePart(targetNpc, "HumanoidRootPart") or targetNpc.PrimaryPart
 	if not rootPart then
-		onCaughtOrBitten(targetNpc)
+		onCaughtOrBitten(targetNpc, preferredTarget)
 		return
 	end
 
@@ -940,22 +943,83 @@ function VisitorService.ChaseAndAttackPlayer(
 	local origRightShoulderC0 = if rightShoulder then rightShoulder.C0 else CFrame.identity
 	local origLeftShoulderC0 = if leftShoulder then leftShoulder.C0 else CFrame.identity
 
-	local function getClosestPlayerHrp(fromPos: Vector3): BasePart?
+	local function isTargetValid(player: Player?): (boolean, BasePart?)
+		if not player or not player.Parent then
+			return false, nil
+		end
+		if isPlayerTargetable and not isPlayerTargetable(player) then
+			return false, nil
+		end
+		local char = player.Character
+		local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+		local hrp = findBasePart(char, "HumanoidRootPart")
+		if hrp and (not hum or hum.Health > 0) then
+			return true, hrp
+		end
+		return false, nil
+	end
+
+	-- Kunci HANYA 1 target hidup (prioritas pemain yang menerima pengunjung / terdekat)
+	local lockedTarget: Player? = nil
+	local function resolveSingleTarget(fromPos: Vector3): (Player?, BasePart?)
+		local okLocked, lockedHrp = isTargetValid(lockedTarget)
+		if okLocked and lockedHrp then
+			return lockedTarget, lockedHrp
+		end
+		local okPref, prefHrp = isTargetValid(preferredTarget)
+		if okPref and prefHrp then
+			lockedTarget = preferredTarget
+			return preferredTarget, prefHrp
+		end
+		local bestPlr: Player? = nil
 		local bestHrp: BasePart? = nil
 		local bestDist = math.huge
 		for _, player in ipairs(Players:GetPlayers()) do
-			local char = player.Character
-			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
-			local hrp = findBasePart(char, "HumanoidRootPart")
-			if hrp and (not hum or hum.Health > 0) then
+			local okP, hrp = isTargetValid(player)
+			if okP and hrp then
 				local d = (hrp.Position - fromPos).Magnitude
 				if d < bestDist then
 					bestDist = d
+					bestPlr = player
 					bestHrp = hrp
 				end
 			end
 		end
-		return bestHrp
+		lockedTarget = bestPlr
+		return bestPlr, bestHrp
+	end
+
+	-- Raycast penghindaran dinding/furnitur untuk pergerakan mengejar yang tidak nyangkut
+	local function steerAroundObstacles(curPos: Vector3, desiredDir: Vector3): Vector3
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local excludes: { Instance } = { targetNpc }
+		if activeNpcFolder then
+			table.insert(excludes, activeNpcFolder)
+		end
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p.Character then
+				table.insert(excludes, p.Character)
+			end
+		end
+		params.FilterDescendantsInstances = excludes
+		params.IgnoreWater = true
+
+		local eye = curPos + Vector3.new(0, 0.3, 0)
+		local centerHit = Workspace:Raycast(eye, desiredDir * 3.6, params)
+		if not centerHit then
+			return desiredDir
+		end
+
+		local angles = { 35, -35, 65, -65, 90, -90 }
+		for _, deg in ipairs(angles) do
+			local cf = CFrame.Angles(0, math.rad(deg), 0)
+			local testDir = safeFlatUnit((cf:VectorToWorldSpace(desiredDir)), desiredDir)
+			if not Workspace:Raycast(eye, testDir * 3.8, params) then
+				return testDir
+			end
+		end
+		return desiredDir
 	end
 
 	-- Langkah 1: Jalan beberapa langkah seolah masuk kampus, lalu mendadak berhenti!
@@ -966,20 +1030,31 @@ function VisitorService.ChaseAndAttackPlayer(
 		end
 
 		local chaseGen = motionGeneration
+		local initialTarget, _ = resolveSingleTarget(rootPart.Position)
 		morphNpcIntoAggressiveHorror(targetNpc)
 		EnvironmentService.TriggerWeirdFlicker()
-		onChaseStart(targetNpc)
+		onChaseStart(targetNpc, initialTarget)
 
-		-- Langkah 2: Fase Reveal (1.4 detik) — Kepala miring tak wajar & berbalik badan menatap pemain
+		-- Langkah 2: Fase Reveal (1.4 detik) — Kepala miring tak wajar & berbalik badan menatap pemain target
 		local revealDuration = math.max(0.1, GameConfig.CHASE.REVEAL_DURATION)
 		local revealElapsed = 0
 		local startCf = rootPart.CFrame
 
 		local revealConn: RBXScriptConnection? = nil
 		local chaseConn: RBXScriptConnection? = nil
+		local chasePathThread: thread? = nil
 		local chaseResolved = false
 
+		local function stopPathThread()
+			local t = chasePathThread
+			chasePathThread = nil
+			if t and t ~= coroutine.running() then
+				pcall(task.cancel, t)
+			end
+		end
+
 		local function playKnockbackDefend(towardPlayerDir: Vector3)
+			stopPathThread()
 			local knockbackStart = rootPart.Position
 			local knockbackEnd = knockbackStart - towardPlayerDir * 10
 			local kbElapsed = 0
@@ -1017,22 +1092,25 @@ function VisitorService.ChaseAndAttackPlayer(
 			end
 		end
 
-		activeChaseStrikeHandler = function(): boolean
+		activeChaseStrikeHandler = function(striker: Player): boolean
 			if chaseResolved or chaseGen ~= motionGeneration or not targetNpc or not targetNpc.Parent or not rootPart or not rootPart.Parent then
 				return false
 			end
-			-- Pentungan hanya mengenai anomali jika jaraknya sudah cukup dekat (<= 14 stud), tidak dari jauh!
-			local pHrp = getClosestPlayerHrp(rootPart.Position)
-			local targetPos = if pHrp then pHrp.Position else MapWaypoints.LOKET_PROMPT_POS
-			local flatDiff = Vector3.new(targetPos.X - rootPart.Position.X, 0, targetPos.Z - rootPart.Position.Z)
+			local okStriker, strikerHrp = isTargetValid(striker)
+			if not okStriker or not strikerHrp then
+				return false
+			end
+			-- Pentungan hanya mengenai anomali jika jarak striker cukup dekat (<= 14 stud)
+			local flatDiff = Vector3.new(strikerHrp.Position.X - rootPart.Position.X, 0, strikerHrp.Position.Z - rootPart.Position.Z)
 			if flatDiff.Magnitude > 14.0 then
 				return false
 			end
-			if not onCheckPentunganDefend() then
+			if not onCheckPentunganDefend(striker) then
 				return false
 			end
 			chaseResolved = true
 			activeChaseStrikeHandler = nil
+			stopPathThread()
 			if revealConn and revealConn.Connected then
 				revealConn:Disconnect()
 			end
@@ -1058,7 +1136,7 @@ function VisitorService.ChaseAndAttackPlayer(
 			local dt = math.min(rawDt, 0.1)
 			revealElapsed += dt
 			local alpha = math.clamp(revealElapsed / revealDuration, 0, 1)
-			local playerHrp = getClosestPlayerHrp(rootPart.Position)
+			local _, playerHrp = resolveSingleTarget(rootPart.Position)
 			local targetLookPos = if playerHrp
 				then Vector3.new(playerHrp.Position.X, rootPart.Position.Y, playerHrp.Position.Z)
 				else Vector3.new(MapWaypoints.LOKET_LOOK_AT.X, rootPart.Position.Y, MapWaypoints.LOKET_LOOK_AT.Z)
@@ -1071,7 +1149,6 @@ function VisitorService.ChaseAndAttackPlayer(
 				neck.C0 = origNeckC0 * CFrame.Angles(0, twitch, math.rad(28 * alpha))
 			end
 			if rightShoulder and leftShoulder then
-				-- Tangan mulai terangkat ke depan seperti hendak menerkam
 				rightShoulder.C0 = origRightShoulderC0 * CFrame.Angles(0, 0, math.rad(85 * alpha))
 				leftShoulder.C0 = origLeftShoulderC0 * CFrame.Angles(0, 0, math.rad(-85 * alpha))
 			end
@@ -1082,14 +1159,48 @@ function VisitorService.ChaseAndAttackPlayer(
 				end
 				revealConn = nil
 
-				-- Langkah 3: Fase Sprint Mengejar Pemain!
+				-- Langkah 3: Fase Sprint Mengejar SATU Target dengan Pathfinding + Penghindaran Rintangan!
 				local chaseSpeed = GameConfig.CHASE.START_SPEED
 				local chaseElapsed = 0
 				local totalRunDist = 0
 				local lastMoveDir = safeFlatUnit(rootPart.CFrame.LookVector, Vector3.new(0, 0, -1))
+				local pathWaypoints: { Vector3 } = {}
+				local pathWpIdx = 1
+				local lastPathAt = 0
+
+				chasePathThread = task.spawn(function()
+					while not chaseResolved and chaseGen == motionGeneration and targetNpc.Parent and rootPart.Parent do
+						local _, pHrp = resolveSingleTarget(rootPart.Position)
+						if pHrp then
+							local path = PathfindingService:CreatePath({
+								AgentRadius = 1.6,
+								AgentHeight = 5.0,
+								AgentCanJump = false,
+								WaypointSpacing = 3.5,
+							})
+							local ok = pcall(function()
+								path:ComputeAsync(rootPart.Position, pHrp.Position)
+							end)
+							if ok and path.Status == Enum.PathStatus.Success then
+								local raw = path:GetWaypoints()
+								if #raw >= 2 then
+									local pts: { Vector3 } = {}
+									for i = 2, #raw do
+										table.insert(pts, raw[i].Position)
+									end
+									pathWaypoints = pts
+									pathWpIdx = 1
+									lastPathAt = os.clock()
+								end
+							end
+						end
+						task.wait(0.32)
+					end
+				end)
 
 				chaseConn = RunService.Heartbeat:Connect(function(rawChaseDt: number)
 					if chaseResolved or chaseGen ~= motionGeneration or not targetNpc or not targetNpc.Parent or not rootPart or not rootPart.Parent then
+						stopPathThread()
 						if chaseConn and chaseConn.Connected then
 							chaseConn:Disconnect()
 						end
@@ -1101,19 +1212,35 @@ function VisitorService.ChaseAndAttackPlayer(
 					chaseSpeed = math.min(GameConfig.CHASE.MAX_SPEED, chaseSpeed + GameConfig.CHASE.ACCELERATION * chaseDt)
 					totalRunDist += chaseSpeed * chaseDt
 
-					local pHrp = getClosestPlayerHrp(rootPart.Position)
+					local victimPlr, pHrp = resolveSingleTarget(rootPart.Position)
 					local targetPos = if pHrp then pHrp.Position else MapWaypoints.LOKET_PROMPT_POS
 					local curPos = rootPart.Position
-					local flatDiff = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z)
-					local flatDist = flatDiff.Magnitude
+					local flatDiffToPlayer = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z)
+					local flatDist = flatDiffToPlayer.Magnitude
 
-					local moveDir = safeFlatUnit(flatDiff, lastMoveDir)
+					local goalPos = targetPos
+					if flatDist > 7.0 and (os.clock() - lastPathAt) <= 1.5 and pathWpIdx <= #pathWaypoints then
+						while pathWpIdx < #pathWaypoints do
+							local wp = pathWaypoints[pathWpIdx]
+							local wpDist = Vector3.new(wp.X - curPos.X, 0, wp.Z - curPos.Z).Magnitude
+							if wpDist <= 2.8 then
+								pathWpIdx += 1
+							else
+								break
+							end
+						end
+						if pathWaypoints[pathWpIdx] then
+							goalPos = pathWaypoints[pathWpIdx]
+						end
+					end
+
+					local rawDir = safeFlatUnit(Vector3.new(goalPos.X - curPos.X, 0, goalPos.Z - curPos.Z), lastMoveDir)
+					local moveDir = if flatDist > 4.2 then steerAroundObstacles(curPos, rawDir) else rawDir
 					lastMoveDir = moveDir
 					local stepDist = math.min(flatDist, chaseSpeed * chaseDt)
 					local nextXZ = curPos + moveDir * stepDist
 					local groundY = getGroundHrpY(targetNpc, nextXZ.X, nextXZ.Z, targetPos.Y)
 
-					-- Animasi lari agresif: kaki mengayun cepat, kedua tangan menjulur hendak mencengkeram/menggigit
 					local runPhase = totalRunDist * 2.4
 					local legSwing = math.sin(runPhase) * math.rad(55)
 					local armReach = math.rad(95) + math.sin(runPhase * 1.3) * math.rad(18)
@@ -1139,21 +1266,22 @@ function VisitorService.ChaseAndAttackPlayer(
 					local newPos = Vector3.new(nextXZ.X, groundY + bodyBob, nextXZ.Z)
 					rootPart.CFrame = safeLookAt(newPos, newPos + moveDir, moveDir)
 
-					-- Cek apakah sudah mencapai jarak menerkam/menggigit pemain (atau waktu habis)
+					-- Cek apakah sudah mencapai jarak menerkam/menggigit SATU pemain target (atau waktu habis)
 					if flatDist <= GameConfig.CHASE.CATCH_DISTANCE or chaseElapsed >= GameConfig.CHASE.MAX_CHASE_TIME then
 						chaseResolved = true
 						activeChaseStrikeHandler = nil
+						stopPathThread()
 						if chaseConn and chaseConn.Connected then
 							chaseConn:Disconnect()
 						end
 						chaseConn = nil
 
-						-- Jika pemain sedang memegang Pentungan, pukul mundur anomali tepat saat ia menerkam!
-						if onCheckPentunganDefend() then
+						-- Jika pemain target sedang memegang Pentungan, pukul mundur anomali tepat saat ia menerkam!
+						if victimPlr and onCheckPentunganDefend(victimPlr) then
 							playKnockbackDefend(moveDir)
 						else
-							-- Posisikan tepat di depan wajah pemain dan animasikan gerakan menerkam/menggigit selama cutscene berlangsung
-							onCaughtOrBitten(targetNpc)
+							-- Posisikan tepat di depan wajah korban & animasikan menerkam, lalu anomali menghilang!
+							onCaughtOrBitten(targetNpc, victimPlr)
 							local biteElapsed = 0
 							local biteConn: RBXScriptConnection? = nil
 							biteConn = RunService.Heartbeat:Connect(function(rawBiteDt: number)
@@ -1165,14 +1293,17 @@ function VisitorService.ChaseAndAttackPlayer(
 								end
 								local biteDt = math.min(rawBiteDt, 0.1)
 								biteElapsed += biteDt
-								local curPlayerHrp = getClosestPlayerHrp(rootPart.Position)
-								if curPlayerHrp then
-									local frontDir = safeFlatUnit(curPlayerHrp.CFrame.LookVector, -moveDir)
+								local _, curVictimHrp = isTargetValid(victimPlr)
+								if not curVictimHrp and victimPlr and victimPlr.Character then
+									curVictimHrp = findBasePart(victimPlr.Character, "HumanoidRootPart")
+								end
+								if curVictimHrp then
+									local frontDir = safeFlatUnit(curVictimHrp.CFrame.LookVector, -moveDir)
 									local lungeDist = 2.0 - math.abs(math.sin(biteElapsed * 16)) * 0.45
-									local bitePos = curPlayerHrp.Position + frontDir * lungeDist
+									local bitePos = curVictimHrp.Position + frontDir * lungeDist
 									rootPart.CFrame = safeLookAt(
 										bitePos,
-										Vector3.new(curPlayerHrp.Position.X, bitePos.Y, curPlayerHrp.Position.Z),
+										Vector3.new(curVictimHrp.Position.X, bitePos.Y, curVictimHrp.Position.Z),
 										-frontDir
 									)
 								end
@@ -1210,9 +1341,9 @@ function VisitorService.ChaseAndAttackPlayer(
 	end)
 end
 
-function VisitorService.TryActivePentunganStrike(): boolean
+function VisitorService.TryActivePentunganStrike(striker: Player): boolean
 	if activeChaseStrikeHandler then
-		return activeChaseStrikeHandler()
+		return activeChaseStrikeHandler(striker)
 	end
 	return false
 end

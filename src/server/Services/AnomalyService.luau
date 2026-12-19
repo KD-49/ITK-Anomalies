@@ -1,10 +1,15 @@
 --!strict
 -- AnomalyService.luau
--- Service Server yang mengendalikan logika anomali:
--- 1. Gangguan Mati Listrik (Blackout) yang pasti terjadi tiap shift + Hitung Mundur (45 detik)
+-- Service Server yang mengendalikan logika anomali (Multiplayer hingga 4 pemain):
+-- 1. Gangguan Mati Listrik (Blackout) + Hitung Mundur (45 detik)
 --    Jika tidak diselesaikan sebelum waktu habis -> Jumpscare Anomali & Game Over!
 -- 2. Gangguan Statik Kamera CCTV & tombol Reset CCTV
--- 3. Konsekuensi pengunjung anomali yang lolos (WeirdEvent, KurirDrain -15 Sanity, atau JumpscareKill)
+-- 3. Konsekuensi pengunjung anomali yang lolos:
+--    - WeirdEvent: Lampu pos berkedip
+--    - KurirDrain: Mengurangi sanity seluruh pemain aktif (-15%)
+--    - JumpscareKill (Anomali Agresif): Hanya menyerang SATU orang pemain lalu menghilang!
+--      Korban yang terserang menjadi Sekarat (butuh Kopi dari teman untuk hidup kembali),
+--      dan jika semua pemain sekarat/mati -> Game Over!
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -51,14 +56,13 @@ function AnomalyService.ResetForShift(visitorsInShift: number?)
 	isBlackout = false
 	isCctvGlitched = false
 	blackoutOccurredInShift = false
-	-- Pastikan mati lampu selalu terjadi setiap shift secara proporsional dengan jumlah pengunjung shift tersebut
 	local count = visitorsInShift or 2
 	if count <= 2 then
-		blackoutVisitorTarget = 1 -- Shift 1 (2 pengunjung): mati lampu setelah pengunjung ke-1
+		blackoutVisitorTarget = 1
 	elseif count <= 4 then
-		blackoutVisitorTarget = math.random(1, 2) -- Shift 2 (4 pengunjung)
+		blackoutVisitorTarget = math.random(1, 2)
 	else
-		blackoutVisitorTarget = math.random(2, 4) -- Shift 3+ (6 pengunjung)
+		blackoutVisitorTarget = math.random(2, 4)
 	end
 	stopBlackoutTimer()
 	SanityService.StopBlackoutDrain()
@@ -70,10 +74,8 @@ function AnomalyService.TriggerCctvGlitch(onStateChangedCallback: () -> ())
 		return
 	end
 	isCctvGlitched = true
-	SanityService.ReduceSanity(GameConfig.SANITY.CCTV_GLITCH_COST)
-	if SanityService.GetSanity() > 0 then
-		onStateChangedCallback()
-	end
+	SanityService.ReduceAllActiveSanity(GameConfig.SANITY.CCTV_GLITCH_COST)
+	onStateChangedCallback()
 end
 
 function AnomalyService.ResetCctvGlitch(onStateChangedCallback: () -> ())
@@ -81,19 +83,18 @@ function AnomalyService.ResetCctvGlitch(onStateChangedCallback: () -> ())
 		return
 	end
 	isCctvGlitched = false
-	InventoryShopService.SetFeedback("🔧 Sinyal kamera CCTV berhasil di-reset dan kembali jernih!")
+	InventoryShopService.SetFeedback("🔧 Sinyal kamera CCTV berhasil di-reset dan kembali jernih!", nil)
 	onStateChangedCallback()
 end
 
 function AnomalyService.ShouldTriggerBlackout(_processedVisitorsCount: number): boolean
-	-- Mati lampu kini hanya dipicu jika pemain menerima Anomali Teknisi (Teknisi Palsu)
 	return false
 end
 
 function AnomalyService.TriggerBlackout(
 	isShiftActiveCallback: () -> boolean,
 	onStateChangedCallback: () -> (),
-	onSanityDepletedCallback: () -> (),
+	onPlayerSanityDepletedCallback: (player: Player) -> (),
 	onBlackoutTimeoutJumpscareCallback: () -> ()
 )
 	if isBlackout or not isShiftActiveCallback() then
@@ -111,7 +112,7 @@ function AnomalyService.TriggerBlackout(
 			return isBlackout and isShiftActiveCallback()
 		end,
 		onStateChangedCallback,
-		onSanityDepletedCallback
+		onPlayerSanityDepletedCallback
 	)
 
 	stopBlackoutTimer()
@@ -136,7 +137,7 @@ function AnomalyService.TriggerBlackout(
 	end)
 end
 
-function AnomalyService.RestorePower(onStateChangedCallback: () -> ())
+function AnomalyService.RestorePower(repairer: Player?, onStateChangedCallback: () -> ())
 	if not isBlackout then
 		return
 	end
@@ -145,8 +146,11 @@ function AnomalyService.RestorePower(onStateChangedCallback: () -> ())
 	stopBlackoutTimer()
 	SanityService.StopBlackoutDrain()
 	EnvironmentService.SetBlackout(false)
-	SanityService.ApplyRepairBonus()
-	InventoryShopService.SetFeedback("⚡ 6 Kabel Gardu Listrik tersambung! Listrik pos & CCTV kembali menyala (+5% Sanity).")
+	SanityService.ApplyRepairBonus(repairer)
+	InventoryShopService.SetFeedback(
+		"⚡ 6 Kabel Gardu Listrik tersambung! Listrik pos & CCTV kembali menyala (+5% Sanity).",
+		nil
+	)
 	onStateChangedCallback()
 end
 
@@ -154,8 +158,10 @@ function AnomalyService.HandleAcceptedAnomaly(
 	profile: VisitorGenerator.VisitorProfile,
 	npcModel: Model?,
 	shiftNumber: number,
-	onCutsceneNotifyCallback: (cutsceneEventType: string, payload: any) -> (),
-	onLethalJumpscareCallback: (gameOverPayload: any) -> (),
+	actorPlayer: Player?,
+	isPlayerTargetable: (player: Player) -> boolean,
+	onCutsceneNotifyCallback: (cutsceneEventType: string, payload: any, onlyTargetPlayer: Player?) -> (),
+	onVictimBittenCallback: (victim: Player?, attackPayload: any) -> (),
 	onDefendedContinueCallback: () -> (),
 	onStateChangedCallback: () -> ()
 ): boolean
@@ -164,62 +170,60 @@ function AnomalyService.HandleAcceptedAnomaly(
 	end
 
 	if profile.consequenceIfAccepted == "JumpscareKill" then
-		-- Jalankan sekuens kejaran & terkaman/gigitan 3D terlebih dahulu!
+		-- Anomali agresif hanya menyerang SATU pemain lalu menghilang!
 		VisitorService.ChaseAndAttackPlayer(
 			npcModel,
 			profile,
-			function(activeNpc: Model)
+			actorPlayer,
+			isPlayerTargetable,
+			function(activeNpc: Model, targetPlayer: Player?)
 				onCutsceneNotifyCallback("ChaseStart", {
 					npcModel = activeNpc,
 					killerName = profile.displayName,
 					anomalyType = profile.anomalyType or "Anomali Agresif",
-				})
+					targetName = if targetPlayer then targetPlayer.DisplayName else nil,
+				}, nil)
 			end,
-			function(activeNpc: Model)
-				-- Anomali berhasil menerkam/menggigit pemain -> Putar Cutscene Kamera 3D ke Wajah Anomali!
-				local gameOverPayload = {
+			function(activeNpc: Model, victim: Player?)
+				local attackPayload = {
 					shiftNumber = shiftNumber,
 					killerName = profile.displayName,
 					anomalyType = profile.anomalyType or "Anomali",
 					explanation = profile.explanation,
 				}
+				-- Putar cutscene kamera 3D gigitan KHUSUS di layar korban yang terserang
 				onCutsceneNotifyCallback("ChaseCaught", {
 					npcModel = activeNpc,
 					shiftNumber = shiftNumber,
 					killerName = profile.displayName,
 					anomalyType = profile.anomalyType or "Anomali",
 					explanation = profile.explanation,
-				})
+				}, victim)
+
+				-- Setelah menerkam SATU orang korban, anomali langsung menghilang!
 				task.delay(GameConfig.CHASE.CAUGHT_TO_GAMEOVER_DELAY, function()
 					if activeNpc and activeNpc.Parent then
 						activeNpc:Destroy()
 					end
-					onLethalJumpscareCallback(gameOverPayload)
+					onVictimBittenCallback(victim, attackPayload)
 				end)
 			end,
-			function(): boolean
-				return InventoryShopService.TryDefendWithPentungan(profile.displayName)
+			function(defender: Player): boolean
+				return InventoryShopService.TryDefendWithPentungan(defender, profile.displayName)
 			end,
 			function()
-				-- Berhasil dipukul mundur menggunakan Pentungan!
 				EnvironmentService.TriggerWeirdFlicker()
 				onCutsceneNotifyCallback("ChaseDefended", {
 					killerName = profile.displayName,
-				})
+				}, nil)
 				onStateChangedCallback()
 				onDefendedContinueCallback()
 			end
 		)
 		return true
 	elseif profile.consequenceIfAccepted == "KurirDrain" then
-		SanityService.ReduceSanity(GameConfig.SANITY.KURIR_GAIB_COST)
-		if SanityService.GetSanity() <= 0 then
-			return false
-		end
+		SanityService.ReduceAllActiveSanity(GameConfig.SANITY.KURIR_GAIB_COST)
 		task.delay(1.8, function()
-			if SanityService.GetSanity() <= 0 then
-				return
-			end
 			EnvironmentService.TriggerWeirdFlicker()
 			onStateChangedCallback()
 		end)

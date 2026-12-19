@@ -1,36 +1,100 @@
-# ITK-Anomalies (Modular Services & Controllers Architecture)
+# ITK-Anomalies
 
-Game horor investigasi shift malam di Pos Satpam Utama **Institut Teknologi Kalimantan (ITK)** dengan arsitektur modular **Services & Controllers** berbasis **Rojo**.
+Game horor investigasi shift malam di Pos Satpam Utama **Institut Teknologi Kalimantan (ITK)** berbasis **Roblox Luau** dan **Rojo**, dirancang untuk bermain **Solo maupun Multiplayer (hingga 4 pemain)** dengan arsitektur modular **Services & Controllers**.
 
-## Fitur yang Sudah Diimplementasikan (Seluruh Fitur Pos Satpam GDD)
+---
 
-1. **Alur Shift, Pembukaan Gerbang & Kedatangan Pengunjung**:
-   - Tutorial pembukaan 2 daun pintu Gerbang Utama ITK (`Tahan E` 1,5 detik + panah & *beam* kuning).
-   - 5 pengunjung datang satu per satu tiap shift dengan model **Avatar R6 manusia lengkap**, animasi langkah kaki/tangan, dan **penghindaran pemain (*player avoidance*)** agar NPC berjalan memutar jika dihalangi pemain.
-2. **9 Tipe Pengunjung & 8 Jenis Anomali MVP (GDD Bab 3.2, 4.2, 4.3, 10.1)**:
-   - **9 Tipe Pengunjung**: *Mahasiswa, Penghuni Asrama, Mahasiswa Organisasi, Dosen, Staf Kampus, Orang Tua/Wali, Kurir, Teknisi, Tamu Kampus*.
-   - **8 Jenis Anomali MVP**: *Mahasigma* (kartu berubah saat dibuka ulang), *Mimic* (menyamar jadi penghuni asrama yang sebenarnya ada di kamar), *Kating Kentut*, *The Void* (menyerahkan 3 kartu sekaligus & terlihat di CCTV 1), *Salah Kampus*, *Dosen Gaib* (memicu gangguan statik CCTV), *Kurir Gaib* (menguras `-15 Sanity` jika paket diterima), dan *Panitia Stres* (anomali agresif).
-3. **Dialog 3 Pilihan Utama + 4 Sub-Pilihan "Tanya Hal Janggal" (GDD Bab 3.2)**:
-   - *1. Minta Kartu Identitas*, *2. Tanya Tujuan*, dan *3. Tanya Hal Janggal* yang membuka 4 sub-pertanyaan: **Penampilan**, **Gerak-gerik**, **Suara**, dan **Kondisi**.
-4. **Pemeriksaan Kartu Identitas (KTM / KTP / ID Staf — GDD Bab 3.3)**:
-   - Dilengkapi tombol **Zoom / Perbesar**, pembanding **Logo Resmi ITK**, dan tombol penanda **`Foto ✓/!`**, **`Logo ✓/!`**, **`Data ✓/!`** yang terhubung langsung ke Ceklis.
-5. **Ceklis Pemeriksaan 10 Item & Catatan Temuan Otomatis (GDD Bab 3.4 & FR-14, FR-21)**:
-   - Muncul di sisi kiri layar saat pengunjung tiba di loket (bisa dilipat/dibuka).
-   - Tercentang otomatis saat pemain melakukan aksi pemeriksaan, serta bisa diklik untuk menandai **`[✓ COCOK]`** atau **`[! JANGGAL]`**.
-   - Mencatat temuan penting secara otomatis di bagian **Catatan Temuan**.
-6. **Laptop Data Kampus 5 Tab Lengkap + Fitur Cari Nama/NIM (GDD Bab 3.5 & FR-20)**:
-   - *1. Penghuni Asrama*, *2. Peminjaman Ruangan*, *3. Jadwal Kegiatan Malam*, *4. Dosen & Staf*, dan *5. Paket & Teknisi*, dilengkapi kotak pencarian (*search bar*).
-7. **Telepon Interkom Asrama (`landline phone` — GDD Bab 3.5 & FR-25)**:
-   - Berinteraksi dengan objek 3D `landline phone` di meja depan pos (atau tombol pintas **`📞 Telepon Asrama`**) untuk menghubungi kamar `A-101`, `B-201`, `A-104`, dan `B-105`.
-   - Memutar dering telepon dan menampilkan respons penghuni kamar (diangkat & ada di kamar, tidak diangkat/di luar, atau konfirmasi orang tua menjenguk).
-8. **Toko Warung Malam, Ekonomi Coins, Hotbar Inventory (Slot 1–4) & Mesin Kopi (`Coffee Machine`)**:
-   - Pemain mendapatkan gaji **Coins** (termasuk bonus peringkat `S` `+50` / `A` `+25`) untuk membeli **Kopi Pos (`+5 Sanity`)**, **Teh Hangat (`+8 Sanity`)**, **Mie Cup Malam (`+20 Sanity`)**, dan **Pentungan Satpam** (alat pertahanan diri penangkis serangan anomali agresif) di **Warung Malam** dengan stok acak tiap shift.
-   - Objek 3D `Coffee Machine` di dalam pos dapat digunakan untuk menyeduh Kopi gratis maks 3x per shift.
-   - Item digunakan lewat **Hotbar Inventory** di bawah layar (klik atau tekan tombol angka `1`–`4`).
-9. **Saklar Lampu Pos (`LightSwitch` — GDD Bab 5.2 & FR-29)**:
-   - Berinteraksi dengan `LightSwitch` di dinding pos mematikan/menyalakan lampu pos; mematikan lampu saat ada pengunjung di loket membuat pengunjung pergi dan dihitung **Terlewat (`-6 Coins`)**.
-10. **Gardu Listrik (`Workspace.Furnitur.Transformator`), Highlight & Mini-Game Sambung Kabel + Gangguan & Reset CCTV (`FR-24`)**:
-    - Saat listrik padam (*Blackout*), lampu pos mati, Laptop terkunci, CCTV menampilkan `"NO SIGNAL"`, dan Gardu Listrik `Transformator` menyala dengan **Highlight Kuning (`GarduHighlight`)** untuk diperbaiki lewat **Mini-Game Sambung Kabel 4 Warna**.
-    - Saat CCTV mengalami gangguan frekuensi statik, pemain dapat memulihkannya lewat tombol **`🔧 Reset & Pulihkan Sinyal CCTV`**.
-11. **Sanity System Persisten, Efek Vignette `< 30%` (`FR-27`), Rekor Shift & Pengaturan (`FR-47`)**:
-    - Sanity bertahan antar shift, menampilkan efek *vignette* merah saat di bawah `30%`, dan dilengkapi menu **Pengaturan (`⚙️`)** untuk mengatur volume serta opsi **Kurangi Efek Flash & Jumpscare**.
+## Fitur Utama
+
+### 1. Mode Multiplayer (1–4 Pemain) & Resource Mandiri
+- **Tim Satpam hingga 4 pemain** dalam satu sesi dengan panel status tim di HUD (menampilkan Sanity, status Sekarat, dan timer Respawn tiap rekan).
+- **Sanity masing-masing**: setiap pemain mengelola kondisi mental (0–100%) sendiri saat menghadapi kegelapan, gangguan CCTV, dan anomali.
+- **Dispenser Air Putih Bersama**: galon dispenser gratis di Pos Satpam berbagi cooldown **60 detik**, sehingga tim harus saling berkoordinasi dalam membagi resource.
+- **Coins Permanen (`DataStoreService`) & Ekonomi Ketat**:
+  - Setiap pemain mengumpulkan dan membelanjakan **Coins masing-masing**.
+  - Saldo Coins **tersimpan permanen** walau pemain menyerah, keluar game, Game Over, atau kembali ke Lobby.
+  - Perolehan Coins per shift diseimbangkan agar ketat dan strategis (`Base Salary 25`, `Correct +3`, `Rank S +20`, `Rank A +10`, `Min 10`).
+
+### 2. Pemeriksaan Pengunjung, Interkom & Fasilitas Pos Satpam
+- **Alur Shift 1–5**: Buka Gerbang Utama (`Tahan E`) → periksa pengunjung satu per satu hingga pukul `06:00 WITA`.
+- **9 Tipe Pengunjung & 8 Jenis Anomali**: verifikasi KTM/KTP (bisa diperbesar), tanya tujuan & 3 sub-pertanyaan (*Penampilan, Gerak-gerik, Suara*), cocokkan di **Laptop Data Kampus (5 tab + pencarian)**, pantau **5 Kamera CCTV** (termasuk Reset CCTV saat glitch), dan cek **Ceklis Catatan Shift**.
+- **Interkom Asrama (Keyboard + Maks. 3 Angka)**: saat panel Interkom terbuka, pemain dapat langsung mengetik angka `0–9` (keyboard utama / Numpad), `Backspace` untuk menghapus, dan `Enter` untuk memanggil — dibatasi maksimal **3 digit**.
+- **Gardu Listrik (`Transformator`)**: saat mati lampu (*Blackout*), perbaiki **Mini-Game Sambung 6 Kabel Warna** sebelum hitung mundur habis.
+- **Toko Warung Malam & Hotbar 6 Slot Non-Stacking**: Air Putih (`+5%`), Teh Hangat (`+15%`), Mie (`+20%`), Kopi Hitam (`+35%`), dan Pentungan Satpam (`1x` tangkis anomali agresif), plus fasilitas Robux di Pos Satpam.
+
+### 3. Mekanik Anomali Agresif, Sekarat & Revive Kopi (Mode Shift)
+- Jika **Anomali Agresif** lolos masuk, ia hanya mengunci dan menyerang **1 orang pemain** lalu **menghilang** (dapat ditangkis dengan **Pentungan** dari jarak dekat).
+- Korban yang terserang masuk status **Sekarat** di tempat dan tidak bisa bangkit sendiri:
+  - Rekan tim yang masih hidup harus menghampiri badannya dan tekan **`[E]`**.
+  - Jika memiliki **Kopi Hitam**, 1 Kopi dikonsumsi untuk langsung menghidupkan teman.
+  - Jika tidak memiliki Kopi, muncul konfirmasi pembelian **Kopi via Robux** (`75 Robux`) yang langsung menghidupkan teman setelah pembayaran berhasil.
+- **Game Over** hanya terjadi jika seluruh pemain sekarat/mati.
+
+### 4. Investigasi Akhir Shift 5 — Anomali OwO Pintar & Respawn 30 Detik
+- Di penghujung Shift 5, tim naik **Motor Patroli** menuju **Gedung A** atau **Gedung B** untuk menemukan **1 Kunci Ruangan** & **3 Barang Bukti** lalu kabur kembali ke motor.
+- **AI Anomali OwO Cerdas**:
+  - Dimulai dengan **berpatroli jalan biasa** mengelilingi gedung sebelum melihat pemain.
+  - Baru berteriak dan **berlari mengejar** ketika mendeteksi pemain melalui penglihatan (Line-of-Sight) atau jarak dekat; jika kehilangan jejak, ia memeriksa lokasi terakhir lalu kembali patroli.
+  - Dilengkapi sensor **5-Ray Spatial Steering** + `PathfindingService` (`Path.Blocked`) + pemulihan anti-nyangkut agar memahami rintangan sekitar dan tidak menyangkut di furnitur.
+- **Cooldown Respawn 30 Detik (Multiplayer)**:
+  - Jika satu pemain tertangkap OwO sementara masih ada teman yang bertahan, pemain tersebut masuk cooldown **30 detik** sebelum hidup kembali di pintu masuk gedung.
+  - Jika **semua** pemain tertangkap/mati → **Game Over** dengan 2 pilihan: **Ulangi permainan** atau **Kembali ke Lobby**.
+
+### 5. UI Konsisten, Game Over Dinamis & Menu Pengaturan In-Game
+- Seluruh UI (Lobby, Pengaturan, Tujuan Investigasi, Barang & Bukti, Jurnal, Overlay Multiplayer) konsisten dengan tema asli **ITK Anomalies** (Teal `#165063`, bingkai garis putih ornamental, font *Merriweather* & *RobotoMono*, serta kertas catatan klasik untuk Jurnal/Ceklis).
+- **Layar Game Over dinamis**: ukuran lebar & tinggi kartu menyesuaikan panjang teks deskripsi agar rapi tanpa ruang kosong berlebih.
+- **Menu Pengaturan (In-Game & Lobby)**:
+  - Atur **Volume Lagu (BGM)** (`-`, bar persentase, `+`, dan Bisukan/Nyalakan).
+  - Tombol **Kembali ke Lobby** yang dapat digunakan kapan saja meskipun sedang berada di tengah shift.
+
+---
+
+## Kontrol Permainan
+
+| Tombol | Fungsi |
+| :--- | :--- |
+| `W A S D` + `Left Shift` | Bergerak & berlari (*sprint*) |
+| `E` | Interaksi objek (Gerbang, Loket, Laptop, Interkom, CCTV, Dispenser, Gardu, Motor, Bukti) & hidupkan teman yang sekarat |
+| `0 – 9`, `Backspace`, `Enter` | Ketik & panggil 3 digit nomor kamar saat panel **Interkom** terbuka |
+| `1 – 6` | Pegang / simpan item dari Hotbar Inventori |
+| `Klik Kiri` / `F` | Gunakan item yang sedang dipegang (Minum / Makan / Ayunkan Pentungan) |
+| `Panah Kiri / Kanan` | Ganti kamera CCTV |
+| `J` | Buka / tutup Catatan Investigasi Shift 5 |
+| `Right Shift` / `Left Alt` | Kunci / bebaskan kursor mouse |
+| `Esc` / `Q` | Tutup panel UI aktif |
+
+---
+
+## Struktur Proyek
+
+```text
+ITK-Anomalies/
+├── AGENT.md                        # Aturan & guardrail pengembangan (wajib dibaca kontributor/AI)
+├── default.project.json            # Konfigurasi pemetaan Rojo
+├── audio_assets/                   # Aset audio MP3 Shift 5 (Memory of Me, Sorry Ye, soundboard OwO)
+├── src/
+│   ├── client/
+│   │   ├── init.client.luau
+│   │   └── Controllers/            # Audio, Camera, Interaction, Shift5Cutscene, UI
+│   ├── server/
+│   │   ├── init.server.luau
+│   │   ├── Builders/               # CampusBuilder, GedungABuilder, GedungBBuilder, BuildingKit
+│   │   └── Services/               # Shift, Sanity, InventoryShop, Anomaly, Visitor, Environment, Investigation, Shift5
+│   ├── shared/                     # GameConfig, CampusDatabase, MapWaypoints, RemoteNames, Utilities
+│   └── startergui/                 # ITKAnomaliesGui.rbxmx & Shift5CutsceneAndHudGui.rbxmx
+└── testplay/                       # File place Roblox Studio untuk pengujian
+```
+
+---
+
+## Setup & Pengujian di Roblox Studio
+
+1. **Sinkronisasi Rojo**:
+   ```powershell
+   .\rojo.exe serve
+   ```
+   Lalu hubungkan plugin **Rojo** di Roblox Studio ke `localhost:34872`.
+2. **Pengaturan Place di Roblox Studio / Creator Hub**:
+   - **Maximum Players**: set ke **`4`** (Place Settings → Permissions / Players) untuk mendukung multiplayer hingga 4 pemain.
+   - **DataStore API**: aktifkan **Game Settings → Security → Enable Studio Access to API Services** agar Coins tersimpan permanen saat pengujian di Studio.
+3. **Panduan Kontributor**: baca [AGENT.md](AGENT.md) sebelum melakukan perubahan kode agar tidak melanggar batas compiler Luau maupun invarian gameplay.

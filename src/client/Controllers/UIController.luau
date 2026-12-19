@@ -8,6 +8,7 @@ local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
@@ -126,17 +127,28 @@ type ClientInvestigationState = {
 	notificationSeq: number?,
 }
 
+type ClientPartyMember = {
+	userId: number,
+	name: string,
+	sanity: number,
+	isDowned: boolean,
+	isDeadShift5: boolean,
+	shift5RespawnRemaining: number,
+}
+
 type ClientState = {
 	phase: string,
 	shiftNumber: number,
 	highestShiftRecord: number,
 	clockText: string?,
 	visitorIndex: number,
+	visitorsProcessed: number?,
 	totalVisitors: number,
 	currentVisitor: ClientCurrentVisitor?,
 	shiftReport: ClientShiftReport?,
 	gameOverData: ClientGameOverData?,
 	sanity: number,
+	isDowned: boolean?,
 	isBlackout: boolean,
 	blackoutRemainingSeconds: number,
 	isCctvGlitched: boolean,
@@ -144,10 +156,15 @@ type ClientState = {
 	campusData: VisitorGenerator.ShiftCampusData?,
 	inventoryShop: ClientInventoryShop?,
 	investigation: ClientInvestigationState?,
+	partyMembers: { ClientPartyMember }?,
+	playerCount: number?,
+	maxPlayers: number?,
 }
 
 local COLOR_TAB_ACTIVE = Color3.fromRGB(57, 98, 125)
 local COLOR_TAB_INACTIVE = Color3.fromRGB(0, 43, 63)
+local COLOR_PANEL_TEAL = Color3.fromRGB(22, 80, 99)
+local COLOR_PANEL_DARK = Color3.fromRGB(11, 54, 71)
 local COLOR_ICE_WHITE = Color3.fromRGB(242, 252, 255)
 local COLOR_DARK_TEAL = Color3.fromRGB(12, 62, 82)
 local COLOR_BTN_DISABLED = Color3.fromRGB(52, 74, 86)
@@ -191,6 +208,69 @@ local laptopOpen = false
 local phoneOpen = false
 local shopOpen = false
 local notesOpen = false
+local extraState = {
+	optionsOpen = false,
+	shift5RespawnEndsAt = 0,
+	shift5RespawnBuilding = "",
+	lobbyInfoMode = "",
+}
+
+local extraUi: {
+	optionsIconBtn: TextButton?,
+	optionsFrame: Frame?,
+	optionsVolumeFill: Frame?,
+	optionsVolumePercentLabel: TextLabel?,
+	optionsMuteBtn: TextButton?,
+	optionsBackLobbyBtn: TextButton?,
+	partyPanel: Frame?,
+	partyListLabel: TextLabel?,
+	downedOverlayFrame: Frame?,
+	downedOverlaySubLabel: TextLabel?,
+	shift5RespawnFrame: Frame?,
+	shift5RespawnTimerLabel: TextLabel?,
+	lobbyFrame: Frame?,
+	lobbyStatsLabel: TextLabel?,
+	lobbyContinueBtn: TextButton?,
+	lobbyInfoCard: Frame?,
+	lobbyInfoTitle: TextLabel?,
+	lobbyInfoBody: TextLabel?,
+	gameOverCardFrame: Frame?,
+	gameOverQuoteBar: Frame?,
+} = {}
+
+local reportUi: {
+	frame: Frame,
+	headerLabel: TextLabel,
+	totalVisitorsVal: TextLabel,
+	totalAnomaliesVal: TextLabel,
+	anomalyRejectedVal: TextLabel,
+	anomalyPassedVal: TextLabel,
+	shift5SummaryBox: Frame,
+	shift5SummaryTitle: TextLabel,
+	shift5SummaryDesc: TextLabel,
+	accuracyVal: TextLabel,
+	salaryVal: TextLabel,
+	totalCoinsVal: TextLabel,
+	rankBonusLabel: TextLabel,
+	rankLetterLabel: TextLabel,
+} = {} :: any
+
+local robuxUi: {
+	frame: Frame,
+	coffeeIcon: Frame,
+	pentunganIcon: Frame,
+	titleLabel: TextLabel,
+	tagLabel: TextLabel,
+	descLabel: TextLabel,
+	questionLabel: TextLabel,
+	buyBtn: TextButton,
+	pendingItemType: string,
+	pendingTargetUserId: number,
+} = {
+	pendingItemType = "",
+	pendingTargetUserId = 0,
+} :: any
+
 local quirkSubMenuOpen = false
 local isAnomalyChasing = false
 local biteCutsceneActive = false
@@ -244,14 +324,6 @@ type HotbarSlotUi = {
 local hotbarContainer: Frame = nil :: any
 local hotbarSlots: { [number]: HotbarSlotUi } = {}
 local emptyHotbarSlots: { Frame } = {}
-
-local lobbyFrame: Frame? = nil
-local lobbyStatsLabel: TextLabel? = nil
-local lobbyContinueBtn: TextButton? = nil
-local lobbyInfoCard: Frame? = nil
-local lobbyInfoTitle: TextLabel? = nil
-local lobbyInfoBody: TextLabel? = nil
-local lobbyInfoMode = ""
 
 local heldItemView: Frame = nil :: any
 local heldSpriteHolder: Frame = nil :: any
@@ -399,31 +471,6 @@ local function syncVisitorCctvBlackBody(applyBlack: boolean)
 	end
 end
 
-local resultFrame: Frame = nil :: any
-local reportHeaderLabel: TextLabel = nil :: any
-local totalVisitorsVal: TextLabel = nil :: any
-local totalAnomaliesVal: TextLabel = nil :: any
-local anomalyRejectedVal: TextLabel = nil :: any
-local anomalyPassedVal: TextLabel = nil :: any
-local shift5SummaryBox: Frame = nil :: any
-local shift5SummaryTitle: TextLabel = nil :: any
-local shift5SummaryDesc: TextLabel = nil :: any
-local accuracyVal: TextLabel = nil :: any
-local salaryVal: TextLabel = nil :: any
-local totalCoinsVal: TextLabel = nil :: any
-local rankBonusLabel: TextLabel = nil :: any
-local rankLetterLabel: TextLabel = nil :: any
-
-local robuxConfirmFrame: Frame = nil :: any
-local robuxCoffeeIcon: Frame = nil :: any
-local robuxPentunganIcon: Frame = nil :: any
-local robuxItemTitleLabel: TextLabel = nil :: any
-local robuxItemTagLabel: TextLabel = nil :: any
-local robuxItemDescLabel: TextLabel = nil :: any
-local robuxConfirmQuestionLabel: TextLabel = nil :: any
-local robuxConfirmBuyBtn: TextButton = nil :: any
-local pendingRobuxItemType = ""
-
 local function addCorner(parent: Instance, radius: number)
 	local c = Instance.new("UICorner")
 	c.CornerRadius = UDim.new(0, radius)
@@ -436,6 +483,43 @@ local function addStroke(parent: Instance, color: Color3, thickness: number?)
 	s.Thickness = thickness or 1.5
 	s.Transparency = 0.25
 	s.Parent = parent
+end
+
+-- Bingkai putih ornamental khas ITK Anomalies (konsisten dengan GameOverCard, LoketDialog, ShiftReportPanel)
+local function addOrnamentalBorder(parent: Frame, zIndex: number)
+	local function mkBar(name: string, pos: UDim2, size: UDim2, trans: number)
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.Position = pos
+		f.Size = size
+		f.BackgroundColor3 = Color3.new(1, 1, 1)
+		f.BackgroundTransparency = trans
+		f.BorderSizePixel = 0
+		f.ZIndex = zIndex
+		f.Parent = parent
+	end
+	mkBar("TopEdge", UDim2.new(0, 18, 0, 6), UDim2.new(1, -36, 0, 2), 0.12)
+	mkBar("BottomEdge", UDim2.new(0, 18, 1, -8), UDim2.new(1, -36, 0, 2), 0.12)
+	mkBar("LeftEdge", UDim2.new(0, 6, 0, 18), UDim2.new(0, 2, 1, -36), 0.12)
+	mkBar("RightEdge", UDim2.new(1, -8, 0, 18), UDim2.new(0, 2, 1, -36), 0.12)
+	mkBar("CornerTL", UDim2.new(0, 6, 0, 6), UDim2.new(0, 6, 0, 6), 0.04)
+	mkBar("CornerTR", UDim2.new(1, -12, 0, 6), UDim2.new(0, 6, 0, 6), 0.04)
+	mkBar("CornerBL", UDim2.new(0, 6, 1, -12), UDim2.new(0, 6, 0, 6), 0.04)
+	mkBar("CornerBR", UDim2.new(1, -12, 1, -12), UDim2.new(0, 6, 0, 6), 0.04)
+end
+
+local function refreshOptionsVolumeUi()
+	local vol = AudioController.GetMusicVolume()
+	local pct = math.floor(vol * 100 + 0.5)
+	if extraUi.optionsVolumeFill then
+		extraUi.optionsVolumeFill.Size = UDim2.new(math.clamp(vol, 0, 1), 0, 1, 0)
+	end
+	if extraUi.optionsVolumePercentLabel then
+		extraUi.optionsVolumePercentLabel.Text = string.format("%d%%", pct)
+	end
+	if extraUi.optionsMuteBtn then
+		extraUi.optionsMuteBtn.Text = if pct <= 0 then "Nyalakan Lagu" else "Bisukan Lagu"
+	end
 end
 
 local function setSelectedChoice(activeIdx: number)
@@ -493,16 +577,88 @@ local function updateDialDisplay()
 	if not phoneDialDisplayLabel then
 		return
 	end
+	-- Dibatasi maksimal 3 angka
+	if string.len(dialedDigits) > 3 then
+		dialedDigits = string.sub(dialedDigits, 1, 3)
+	end
 	local chars = { "—", "—", "—" }
 	local len = string.len(dialedDigits)
 	for i = 1, math.min(3, len) do
 		chars[i] = string.sub(dialedDigits, i, i)
 	end
-	if len > 3 then
-		phoneDialDisplayLabel.Text = table.concat({ string.sub(dialedDigits, 1, 1), string.sub(dialedDigits, 2, 2), string.sub(dialedDigits, 3, 3), string.sub(dialedDigits, 4, 4) }, "   ")
-	else
-		phoneDialDisplayLabel.Text = table.concat(chars, "   ")
+	phoneDialDisplayLabel.Text = table.concat(chars, "   ")
+end
+
+local function executeInterkomCall()
+	if isCallingPhone then
+		return
 	end
+	AudioController.PlayKeypadBeepSound()
+	if dialedDigits == "" then
+		if phoneTranscriptLabel then
+			phoneTranscriptLabel.Text =
+				"Masukkan 3 digit nomor telepon kamar asrama terlebih dahulu (Contoh: 101, 201, 104, 105)."
+		end
+		return
+	end
+	isCallingPhone = true
+	local numToCall = dialedDigits
+	AudioController.PlayPhoneRingSound()
+	if phoneTranscriptLabel then
+		phoneTranscriptLabel.Text = "🔔 Tuuut... Tuuut... Menghubungi nomor kamar [" .. numToCall .. "]..."
+	end
+	task.delay(1.1, function()
+		isCallingPhone = false
+		dialedDigits = ""
+		updateDialDisplay()
+		if
+			sendAction
+			and latestState
+			and (latestState.phase == "Active" or latestState.phase == "WaitingForGate")
+		then
+			sendAction(RemoteNames.ACTIONS.CALL_DORM, { roomCode = numToCall })
+			if numToCall == "505" then
+				phoneOpen = false
+				UIController.Refresh()
+			end
+		end
+	end)
+end
+
+function UIController.IsPhoneOpen(): boolean
+	return phoneOpen and phoneFrame ~= nil and phoneFrame.Visible
+end
+
+function UIController.InputInterkomDigit(digit: string)
+	if not UIController.IsPhoneOpen() or isCallingPhone then
+		return
+	end
+	if not string.match(digit, "^%d$") then
+		return
+	end
+	AudioController.PlayKeypadBeepSound()
+	if string.len(dialedDigits) < 3 then
+		dialedDigits = dialedDigits .. digit
+		updateDialDisplay()
+	end
+end
+
+function UIController.DeleteInterkomDigit()
+	if not UIController.IsPhoneOpen() or isCallingPhone then
+		return
+	end
+	AudioController.PlayKeypadBeepSound()
+	if string.len(dialedDigits) > 0 then
+		dialedDigits = string.sub(dialedDigits, 1, -2)
+		updateDialDisplay()
+	end
+end
+
+function UIController.TriggerInterkomCall()
+	if not UIController.IsPhoneOpen() then
+		return
+	end
+	executeInterkomCall()
 end
 
 function UIController.CanUseHotbarSlot(slotIdx: number): boolean
@@ -625,10 +781,13 @@ function UIController.CanTriggerHeldItemFromWorldClick(): boolean
 		or (phoneFrame ~= nil and phoneFrame.Visible)
 		or (shopFrame ~= nil and shopFrame.Visible)
 		or (wiringFrame ~= nil and wiringFrame.Visible)
-		or (resultFrame ~= nil and resultFrame.Visible)
-		or (robuxConfirmFrame ~= nil and robuxConfirmFrame.Visible)
+		or (reportUi.frame ~= nil and reportUi.frame.Visible)
+		or (robuxUi.frame ~= nil and robuxUi.frame.Visible)
+		or (extraUi.optionsFrame ~= nil and extraUi.optionsFrame.Visible)
+		or (extraUi.downedOverlayFrame ~= nil and extraUi.downedOverlayFrame.Visible)
+		or (extraUi.shift5RespawnFrame ~= nil and extraUi.shift5RespawnFrame.Visible)
 		or (gameOverFrame ~= nil and gameOverFrame.Visible)
-		or (lobbyFrame ~= nil and lobbyFrame.Visible)
+		or (extraUi.lobbyFrame ~= nil and extraUi.lobbyFrame.Visible)
 	return not anyModalOpen
 end
 
@@ -663,7 +822,41 @@ function UIController.UseEquippedItem(): boolean
 	end
 
 	isUsingHeldItemAnim = true
-	if eqId == "Pentungan" then
+	if eqId == "Kunci" then
+		AudioController.PlayKeypadBeepSound()
+		if heldSpriteHolder then
+			local tilt = TweenService:Create(
+				heldSpriteHolder,
+				TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				{
+					Position = UDim2.new(0.5, -14, 0.5, -12),
+					Rotation = 18,
+				}
+			)
+			tilt:Play()
+			task.delay(0.12, function()
+				if heldSpriteHolder then
+					TweenService:Create(
+						heldSpriteHolder,
+						TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+						{
+							Position = UDim2.new(0.5, 0, 0.5, 6),
+							Rotation = -6,
+						}
+					):Play()
+				end
+				task.delay(0.14, function()
+					isUsingHeldItemAnim = false
+				end)
+			end)
+		else
+			task.delay(0.22, function()
+				isUsingHeldItemAnim = false
+			end)
+		end
+		showFeedbackToast("Dekati pintu ruangan terkunci sambil memegang Kunci, lalu tekan [E]!", false)
+		return true
+	elseif eqId == "Pentungan" then
 		AudioController.PlayBatonSwingSound()
 		if heldSpriteHolder then
 			local windUp = TweenService:Create(
@@ -1053,16 +1246,18 @@ function UIController.Refresh()
 	else
 		CameraController.StopLobbyCamera()
 	end
-	if lobbyFrame then
-		lobbyFrame.Visible = isLobby
+	if extraUi.lobbyFrame then
+		extraUi.lobbyFrame.Visible = isLobby
 		if isLobby then
 			local rec = latestState.highestShiftRecord or 1
-			if lobbyStatsLabel then
-				lobbyStatsLabel.Text = string.format("Rekor Shift Tertinggi: Shift %d   ·   Coins: %d", rec, coinsNow)
+			local pCount = latestState.playerCount or #Players:GetPlayers()
+			local maxP = latestState.maxPlayers or GameConfig.MULTIPLAYER.MAX_PLAYERS
+			if extraUi.lobbyStatsLabel then
+				extraUi.lobbyStatsLabel.Text = string.format("Rekor: Shift %d   |   Coins: %d   |   Tim: %d/%d", rec, coinsNow, pCount, maxP)
 			end
-			if lobbyContinueBtn then
-				lobbyContinueBtn.Visible = rec > 1
-				lobbyContinueBtn.Text = string.format("↻  LANJUTKAN SHIFT %d", math.clamp(rec, 1, 5))
+			if extraUi.lobbyContinueBtn then
+				extraUi.lobbyContinueBtn.Visible = rec > 1
+				extraUi.lobbyContinueBtn.Text = string.format("Lanjutkan Shift %d", math.clamp(rec, 1, 5))
 			end
 		end
 	end
@@ -1078,7 +1273,7 @@ function UIController.Refresh()
 	else
 		visitorCountLabel.Text = string.format(
 			"Pengunjung %d/%d",
-			latestState.visitorIndex or 0,
+			latestState.visitorsProcessed or 0,
 			latestState.totalVisitors or 2
 		)
 	end
@@ -1140,6 +1335,63 @@ function UIController.Refresh()
 	end
 	if shopIconBtn then
 		shopIconBtn.Visible = not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
+	end
+	if extraUi.optionsIconBtn then
+		extraUi.optionsIconBtn.Visible = not isLobby and not cctvOpen and not biteCutsceneActive and not isGameOver
+	end
+	if extraUi.optionsFrame then
+		extraUi.optionsFrame.Visible = extraState.optionsOpen and not biteCutsceneActive
+		if extraUi.optionsFrame.Visible then
+			refreshOptionsVolumeUi()
+			if extraUi.optionsBackLobbyBtn then
+				extraUi.optionsBackLobbyBtn.Visible = not isLobby
+			end
+		end
+	end
+
+	-- Status Party Multiplayer (muncul di kiri atas bila ada > 1 pemain sedang bertugas)
+	local pMembers = latestState.partyMembers
+	local showParty = (not isLobby)
+		and (not cctvOpen)
+		and (not biteCutsceneActive)
+		and (not isGameOver)
+		and (type(pMembers) == "table" and #pMembers > 1)
+	if extraUi.partyPanel and extraUi.partyListLabel then
+		extraUi.partyPanel.Visible = showParty
+		if showParty and pMembers then
+			local lines: { string } = {}
+			for _, m in ipairs(pMembers) do
+				local tag = if m.isDowned
+					then "SEKARAT (Butuh Kopi)"
+					elseif m.isDeadShift5 then string.format("RESPAWN %ds", m.shift5RespawnRemaining or 0)
+					else string.format("Sanity %d%%", m.sanity or 100)
+				local youMark = if m.userId == localPlayer.UserId then " (Kamu)" else ""
+				table.insert(lines, string.format("%s%s  —  %s", tostring(m.name or "Pemain"), youMark, tag))
+			end
+			extraUi.partyListLabel.Text = table.concat(lines, "\n")
+			local h = 34 + (#lines * 20)
+			extraUi.partyPanel.Size = UDim2.new(0, 290, 0, h)
+		end
+	end
+
+	-- Overlay Sekarat (Downed) di Mode Shift
+	local localDowned = (latestState.isDowned == true) and (not isLobby) and (not isGameOver) and (not biteCutsceneActive)
+	if extraUi.downedOverlayFrame then
+		extraUi.downedOverlayFrame.Visible = localDowned
+	end
+
+	-- Overlay Cooldown Respawn 30 Detik di Shift 5
+	local respawnRem = math.max(0, math.ceil(extraState.shift5RespawnEndsAt - os.clock()))
+	local showRespawnWait = (respawnRem > 0) and (not isLobby) and (not isGameOver) and (not biteCutsceneActive)
+	if extraUi.shift5RespawnFrame and extraUi.shift5RespawnTimerLabel then
+		extraUi.shift5RespawnFrame.Visible = showRespawnWait
+		if showRespawnWait then
+			extraUi.shift5RespawnTimerLabel.Text = string.format(
+				"Hidup kembali dalam %d detik\n(Selama masih ada rekan tim yang bertahan di %s)",
+				respawnRem,
+				if extraState.shift5RespawnBuilding ~= "" then extraState.shift5RespawnBuilding else "gedung"
+			)
+		end
 	end
 	checklistFrame.Visible = notesOpen and not isShift5Inv and not isLobby and not cctvOpen and not hideModalsForChase and not isGameOver
 
@@ -1427,32 +1679,32 @@ function UIController.Refresh()
 
 	-- 9. Laporan Selesai Shift (Termasuk Kotak Ringkasan Investigasi Shift 5)
 	local showResult = (isPostShiftLobby and latestState.shiftReport ~= nil)
-	resultFrame.Visible = showResult and not shopOpen
+	reportUi.frame.Visible = showResult and not shopOpen
 	local r = latestState.shiftReport
 	if showResult and r then
-		reportHeaderLabel.Text = string.format("Pos Satpam ITK  /  Shift %02d", r.shiftNumber or 1)
-		totalVisitorsVal.Text = string.format("%d orang", r.totalVisitors or 0)
-		totalAnomaliesVal.Text = tostring(r.totalAnomaliesInShift or 0)
-		anomalyRejectedVal.Text = tostring(r.anomalyRejected or 0)
-		anomalyPassedVal.Text = tostring(r.anomalyPassed or 0)
-		accuracyVal.Text = string.format("%d%%", r.accuracy or 0)
-		salaryVal.Text = string.format("+%d Coins", r.salary or 0)
-		totalCoinsVal.Text = string.format("%d Coins", r.totalCoinsNow or coinsNow)
-		rankBonusLabel.Text = string.format("Bonus peringkat %s: +%d Coins", tostring(r.rank or "D"), r.rankBonus or 0)
-		rankLetterLabel.Text = tostring(r.rank or "D")
+		reportUi.headerLabel.Text = string.format("Pos Satpam ITK  /  Shift %02d", r.shiftNumber or 1)
+		reportUi.totalVisitorsVal.Text = string.format("%d orang", r.totalVisitors or 0)
+		reportUi.totalAnomaliesVal.Text = tostring(r.totalAnomaliesInShift or 0)
+		reportUi.anomalyRejectedVal.Text = tostring(r.anomalyRejected or 0)
+		reportUi.anomalyPassedVal.Text = tostring(r.anomalyPassed or 0)
+		reportUi.accuracyVal.Text = string.format("%d%%", r.accuracy or 0)
+		reportUi.salaryVal.Text = string.format("+%d Coins", r.salary or 0)
+		reportUi.totalCoinsVal.Text = string.format("%d Coins", r.totalCoinsNow or coinsNow)
+		reportUi.rankBonusLabel.Text = string.format("Bonus peringkat %s: +%d Coins", tostring(r.rank or "D"), r.rankBonus or 0)
+		reportUi.rankLetterLabel.Text = tostring(r.rank or "D")
 
 		if r.investigationSummary then
 			local bName = tostring(r.investigationSummary.building or "Gedung")
 			local cnt = tonumber(r.investigationSummary.collectedCount) or 3
 			local tot = tonumber(r.investigationSummary.totalEvidence) or 3
-			shift5SummaryBox.Visible = true
-			shift5SummaryTitle.Text = string.format("INVESTIGASI SELESAI · BUKTI %d / %d", cnt, tot)
-			shift5SummaryDesc.Text = string.format(
+			reportUi.shift5SummaryBox.Visible = true
+			reportUi.shift5SummaryTitle.Text = string.format("INVESTIGASI SELESAI · BUKTI %d / %d", cnt, tot)
+			reportUi.shift5SummaryDesc.Text = string.format(
 				"%s telah diperiksa. Catatan, rekaman, dan foto berhasil dibawa kembali ke pos satpam.",
 				bName
 			)
 		else
-			shift5SummaryBox.Visible = false
+			reportUi.shift5SummaryBox.Visible = false
 		end
 	end
 
@@ -1469,8 +1721,9 @@ function UIController.Refresh()
 		or phoneFrame.Visible
 		or shopFrame.Visible
 		or (wiringFrame ~= nil and wiringFrame.Visible)
-		or resultFrame.Visible
-		or (robuxConfirmFrame ~= nil and robuxConfirmFrame.Visible)
+		or reportUi.frame.Visible
+		or (robuxUi.frame ~= nil and robuxUi.frame.Visible)
+		or (extraUi.optionsFrame ~= nil and extraUi.optionsFrame.Visible)
 		or gameOverFrame.Visible
 		or cctvOpen
 	CameraController.SetCursorPanelForcedFree(anyModalPanelOpen)
@@ -1507,13 +1760,14 @@ function UIController.CloseAllPanels()
 	phoneOpen = false
 	shopOpen = false
 	notesOpen = false
+	extraState.optionsOpen = false
 	quirkSubMenuOpen = false
 	if wiringFrame then
 		wiringFrame.Visible = false
 	end
 	activeWiringSessionId = nil
-	if robuxConfirmFrame then
-		robuxConfirmFrame.Visible = false
+	if robuxUi.frame then
+		robuxUi.frame.Visible = false
 	end
 	UIController.Refresh()
 end
@@ -1542,11 +1796,45 @@ function UIController.OnCutsceneEvent(cutsceneType: string, payload: any)
 			attackVignetteFrame.Visible = true
 		end
 		local dur = tonumber(payload.duration) or 2.4
+		local isAllDead = (payload.isAllDead ~= false)
 		task.delay(dur, function()
 			if attackVignetteFrame then
 				attackVignetteFrame.Visible = false
 			end
+			if not isAllDead then
+				biteCutsceneActive = false
+				UIController.Refresh()
+			end
 		end)
+	elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_RESPAWN_WAIT then
+		biteCutsceneActive = false
+		local rem = tonumber(payload.remainingSeconds) or (GameConfig.SHIFT5_OWO and GameConfig.SHIFT5_OWO.RESPAWN_COOLDOWN) or 30
+		extraState.shift5RespawnEndsAt = os.clock() + rem
+		extraState.shift5RespawnBuilding = tostring(payload.building or "gedung")
+		UIController.Refresh()
+	elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_RESPAWNED then
+		extraState.shift5RespawnEndsAt = 0
+		extraState.shift5RespawnBuilding = ""
+		showFeedbackToast("Kamu telah hidup kembali di pintu masuk gedung! Bantu rekanmu mengumpulkan bukti!", false)
+		UIController.Refresh()
+	elseif cutsceneType == RemoteNames.CUTSCENE.PLAYER_DOWNED then
+		isAnomalyChasing = false
+		biteCutsceneActive = false
+		UIController.CloseAllPanels()
+		if extraUi.downedOverlaySubLabel then
+			local killer = tostring(payload.killerName or "Anomali Agresif")
+			extraUi.downedOverlaySubLabel.Text = string.format(
+				"Kamu diserang oleh %s dan sedang sekarat.\nTunggu rekan tim mendatangimu dan memberikan Kopi Hitam (atau membeli Kopi dengan Robux) untuk menghidupkanmu kembali.",
+				killer
+			)
+		end
+		UIController.Refresh()
+	elseif cutsceneType == RemoteNames.CUTSCENE.PLAYER_REVIVED then
+		showFeedbackToast(
+			string.format("☕ %s berhasil menghidupkanmu kembali dengan Kopi Hitam!", tostring(payload.rescuerName or "Rekan tim")),
+			false
+		)
+		UIController.Refresh()
 	elseif cutsceneType == RemoteNames.CUTSCENE.CHASE_CAUGHT then
 		isAnomalyChasing = false
 		biteCutsceneActive = true
@@ -1561,9 +1849,11 @@ function UIController.OnCutsceneEvent(cutsceneType: string, payload: any)
 		CameraController.PlayAttackCutscene(npcModel, GameConfig.CHASE.CAUGHT_TO_GAMEOVER_DELAY)
 
 		task.delay(GameConfig.CHASE.CAUGHT_TO_GAMEOVER_DELAY, function()
+			biteCutsceneActive = false
 			if attackVignetteFrame then
 				attackVignetteFrame.Visible = false
 			end
+			UIController.Refresh()
 		end)
 	elseif cutsceneType == RemoteNames.CUTSCENE.CHASE_DEFENDED then
 		isAnomalyChasing = false
@@ -1605,19 +1895,44 @@ function UIController.TriggerJumpscare(data: any)
 		gameOverDescLabel.Text = tostring(data.explanation or "Kamu gagal bertahan hidup hingga akhir shift malam.")
 	end
 
-	-- Di akhir Shift 5 (tertangkap OwO / Shift 5), tampilkan tombol Kembali ke Lobby saja
-	local isShift5End = (data ~= nil) and (data.isOwOCaught == true or tonumber(data.shiftNumber) == 5)
-	if gameOverRetryBtn and gameOverBackLobbyBtn then
-		if isShift5End then
-			gameOverRetryBtn.Visible = false
-			gameOverBackLobbyBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-			gameOverBackLobbyBtn.Position = UDim2.new(0.5, 0, 1, -45)
-			gameOverBackLobbyBtn.Size = UDim2.new(0, 300, 0, 42)
-		else
+	-- Sesuaikan ukuran lebar & tinggi kartu Game Over secara dinamis agar deskripsi pendek tidak menyisakan ruang kosong luas!
+	if extraUi.gameOverCardFrame then
+		local causeText = gameOverCauseLabel.Text
+		local descText = gameOverDescLabel.Text
+		local causeBounds = TextService:GetTextSize(causeText, 17, Enum.Font.Merriweather, Vector2.new(900, 40))
+		local singleLineDescBounds = TextService:GetTextSize(descText, 14, Enum.Font.Merriweather, Vector2.new(1200, 40))
+
+		-- Lebar ideal mengikuti panjang teks (min 440px agar 2 tombol muat rapi, maks 620px untuk deskripsi panjang)
+		local neededForDesc = singleLineDescBounds.X + 92
+		local neededForCause = causeBounds.X + 72
+		local cardWidth = math.clamp(math.max(440, math.min(620, math.max(neededForCause, neededForDesc))), 440, 620)
+
+		local descInnerWidth = math.max(240, cardWidth - 72)
+		local wrappedDescBounds = TextService:GetTextSize(descText, 14, Enum.Font.Merriweather, Vector2.new(descInnerWidth, 300))
+		local descHeight = math.clamp(math.ceil(wrappedDescBounds.Y) + 8, 28, 136)
+
+		gameOverDescLabel.Position = UDim2.new(0, 42, 0, 250)
+		gameOverDescLabel.Size = UDim2.new(1, -72, 0, descHeight)
+		if extraUi.gameOverQuoteBar then
+			extraUi.gameOverQuoteBar.Position = UDim2.new(0, 28, 0, 250)
+			extraUi.gameOverQuoteBar.Size = UDim2.new(0, 3, 0, descHeight)
+		end
+
+		local cardHeight = math.clamp(250 + descHeight + 28 + 42 + 24, 356, 476)
+		extraUi.gameOverCardFrame.Size = UDim2.new(0, cardWidth, 0, cardHeight)
+
+		-- Selalu tampilkan 2 pilihan (Ulangi permainan & Kembali ke Lobby), termasuk saat semua pemain kalah di Shift 5!
+		if gameOverRetryBtn and gameOverBackLobbyBtn then
+			local btnWidth = math.floor((cardWidth - 56 - 16) / 2)
 			gameOverRetryBtn.Visible = true
+			gameOverRetryBtn.AnchorPoint = Vector2.new(0, 0)
+			gameOverRetryBtn.Position = UDim2.new(0, 28, 1, -66)
+			gameOverRetryBtn.Size = UDim2.new(0, btnWidth, 0, 42)
+
+			gameOverBackLobbyBtn.Visible = true
 			gameOverBackLobbyBtn.AnchorPoint = Vector2.new(1, 0)
 			gameOverBackLobbyBtn.Position = UDim2.new(1, -28, 1, -66)
-			gameOverBackLobbyBtn.Size = UDim2.new(0, 272, 0, 42)
+			gameOverBackLobbyBtn.Size = UDim2.new(0, btnWidth, 0, 42)
 		end
 	end
 
@@ -1633,8 +1948,8 @@ function UIController.OpenPanel(panelName: string, payload: any?)
 			laptopOpen = false
 			phoneOpen = false
 			shopOpen = false
-			if robuxConfirmFrame then
-				robuxConfirmFrame.Visible = false
+			if robuxUi.frame then
+				robuxUi.frame.Visible = false
 			end
 			UIController.Refresh()
 		end
@@ -1653,8 +1968,8 @@ function UIController.OpenPanel(panelName: string, payload: any?)
 		loketOpen = false
 		phoneOpen = false
 		shopOpen = false
-		if robuxConfirmFrame then
-			robuxConfirmFrame.Visible = false
+		if robuxUi.frame then
+			robuxUi.frame.Visible = false
 		end
 		UIController.Refresh()
 	elseif panelName == RemoteNames.PANELS.PC_CCTV then
@@ -1663,8 +1978,8 @@ function UIController.OpenPanel(panelName: string, payload: any?)
 		laptopOpen = false
 		phoneOpen = false
 		shopOpen = false
-		if robuxConfirmFrame then
-			robuxConfirmFrame.Visible = false
+		if robuxUi.frame then
+			robuxUi.frame.Visible = false
 		end
 		CameraController.StartCctv(CameraController.GetCurrentCctvIndex())
 		UIController.Refresh()
@@ -1697,42 +2012,51 @@ function UIController.OpenPanel(panelName: string, payload: any?)
 		laptopOpen = false
 		loketOpen = false
 		shopOpen = false
-		if robuxConfirmFrame then
-			robuxConfirmFrame.Visible = false
+		if robuxUi.frame then
+			robuxUi.frame.Visible = false
 		end
 		UIController.Refresh()
 	elseif panelName == RemoteNames.PANELS.ROBUX_CONFIRM then
 		local data = if type(payload) == "table" then payload else {}
-		pendingRobuxItemType = tostring(data.itemType or "")
+		robuxUi.pendingItemType = tostring(data.itemType or "")
+		robuxUi.pendingTargetUserId = tonumber(data.targetUserId) or 0
 		local itemName = tostring(data.itemName or "Item Robux")
 		local price = tonumber(data.robuxPrice) or 25
 		local desc = tostring(data.description or "")
 
-		local isCoffee = (pendingRobuxItemType == "CoffeeMachine")
-		if robuxCoffeeIcon and robuxPentunganIcon then
-			robuxCoffeeIcon.Visible = isCoffee
-			robuxPentunganIcon.Visible = not isCoffee
+		local isCoffee = (robuxUi.pendingItemType == "CoffeeMachine" or robuxUi.pendingItemType == "ReviveCoffee")
+		if robuxUi.coffeeIcon and robuxUi.pentunganIcon then
+			robuxUi.coffeeIcon.Visible = isCoffee
+			robuxUi.pentunganIcon.Visible = not isCoffee
 		end
-		if robuxItemTitleLabel then
-			robuxItemTitleLabel.Text = if isCoffee then "Kopi Ekspres Pos Satpam" else "Pentungan Satpam"
+		if robuxUi.titleLabel then
+			if robuxUi.pendingItemType == "ReviveCoffee" then
+				robuxUi.titleLabel.Text = itemName
+			else
+				robuxUi.titleLabel.Text = if isCoffee then "Kopi Ekspres Pos Satpam" else "Pentungan Satpam"
+			end
 		end
-		if robuxItemTagLabel then
-			robuxItemTagLabel.Text = if isCoffee then "+35% Sanity" else "3× Pakai"
+		if robuxUi.tagLabel then
+			if robuxUi.pendingItemType == "ReviveCoffee" then
+				robuxUi.tagLabel.Text = "Hidupkan Teman"
+			else
+				robuxUi.tagLabel.Text = if isCoffee then "+35% Sanity" else "3× Pakai"
+			end
 		end
-		if robuxItemDescLabel then
+		if robuxUi.descLabel then
 			local richDesc = string.gsub(desc, "(%+%d+%% Sanity)", "<font color='#FBB03B'>%1</font>")
 			richDesc = string.gsub(richDesc, "(3 kali)", "<font color='#FBB03B'>%1</font>")
-			robuxItemDescLabel.Text = richDesc
+			robuxUi.descLabel.Text = richDesc
 		end
-		if robuxConfirmQuestionLabel then
-			robuxConfirmQuestionLabel.Text =
+		if robuxUi.questionLabel then
+			robuxUi.questionLabel.Text =
 				string.format("Apakah kamu ingin membeli %s seharga <font color='#FBB03B'>%d Robux</font>?", itemName, price)
 		end
-		if robuxConfirmBuyBtn then
-			robuxConfirmBuyBtn.Text = string.format("%d Robux", price)
+		if robuxUi.buyBtn then
+			robuxUi.buyBtn.Text = string.format("%d Robux", price)
 		end
-		if robuxConfirmFrame then
-			robuxConfirmFrame.Visible = true
+		if robuxUi.frame then
+			robuxUi.frame.Visible = true
 		end
 	end
 end
@@ -1767,6 +2091,8 @@ function UIController.OnStateSync(newState: any)
 		biteCutsceneActive = false
 		decisionPending = false
 		isCallingPhone = false
+		extraState.shift5RespawnEndsAt = 0
+		extraState.shift5RespawnBuilding = ""
 		activeWiringSessionId = nil
 		AudioController.StopHorrorSounds()
 		AudioController.StopShift5ChaseAudio()
@@ -1774,6 +2100,9 @@ function UIController.OnStateSync(newState: any)
 		if attackVignetteFrame then
 			attackVignetteFrame.Visible = false
 		end
+	elseif newState and newState.phase == "GameOver" then
+		extraState.shift5RespawnEndsAt = 0
+		extraState.shift5RespawnBuilding = ""
 	end
 
 	if newState and newState.investigation and (newState.investigation.notificationSeq or 0) == 0 then
@@ -1852,13 +2181,73 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	visitorCountLabel = shiftHeader:WaitForChild("VisitorCountLabel") :: TextLabel
 
 	local topRightButtons = hudFrame:WaitForChild("TopRightButtons") :: Frame
+	topRightButtons.Size = UDim2.new(0, 56, 0, 186)
 	shopIconBtn = topRightButtons:WaitForChild("ShopIconBtn") :: TextButton
 	checklistIconBtn = topRightButtons:WaitForChild("ChecklistIconBtn") :: TextButton
+
+	-- Tombol Pengaturan (ikon pixel-art selaras dengan ShopIconBtn & ChecklistIconBtn)
+	do
+		local oldOptBtn = topRightButtons:FindFirstChild("OptionsIconBtn")
+		if oldOptBtn then
+			oldOptBtn:Destroy()
+		end
+		local optBtn = Instance.new("TextButton")
+		optBtn.Name = "OptionsIconBtn"
+		optBtn.Position = UDim2.new(0, 0, 0, 126)
+		optBtn.Size = UDim2.new(0, 52, 0, 52)
+		optBtn.BackgroundTransparency = 1
+		optBtn.BorderSizePixel = 0
+		optBtn.Text = ""
+		optBtn.AutoButtonColor = true
+		optBtn.ZIndex = 5
+		optBtn.Parent = topRightButtons
+		extraUi.optionsIconBtn = optBtn
+
+		local optIcon = Instance.new("Frame")
+		optIcon.Name = "IconContainer"
+		optIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+		optIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
+		optIcon.Size = UDim2.new(0, 44, 0, 44)
+		optIcon.BackgroundTransparency = 1
+		optIcon.ZIndex = 6
+		optIcon.Parent = optBtn
+
+		local function addOptPx(pos: UDim2, size: UDim2)
+			local p = Instance.new("Frame")
+			p.Position = pos
+			p.Size = size
+			p.BackgroundColor3 = Color3.new(1, 1, 1)
+			p.BorderSizePixel = 0
+			p.ZIndex = 6
+			p.Parent = optIcon
+		end
+		addOptPx(UDim2.new(0.14, 0, 0.24, 0), UDim2.new(0.72, 0, 0.08, 0))
+		addOptPx(UDim2.new(0.28, 0, 0.17, 0), UDim2.new(0.16, 0, 0.22, 0))
+		addOptPx(UDim2.new(0.14, 0, 0.48, 0), UDim2.new(0.72, 0, 0.08, 0))
+		addOptPx(UDim2.new(0.58, 0, 0.41, 0), UDim2.new(0.16, 0, 0.22, 0))
+		addOptPx(UDim2.new(0.14, 0, 0.72, 0), UDim2.new(0.72, 0, 0.08, 0))
+		addOptPx(UDim2.new(0.38, 0, 0.65, 0), UDim2.new(0.16, 0, 0.22, 0))
+
+		optBtn.MouseButton1Click:Connect(function()
+			AudioController.PlayKeypadBeepSound()
+			extraState.optionsOpen = not extraState.optionsOpen
+			if extraState.optionsOpen then
+				shopOpen = false
+				notesOpen = false
+				laptopOpen = false
+				phoneOpen = false
+				loketOpen = false
+				cardOpen = false
+			end
+			UIController.Refresh()
+		end)
+	end
 
 	shopIconBtn.MouseButton1Click:Connect(function()
 		shopOpen = not shopOpen
 		if shopOpen then
 			notesOpen = false
+			extraState.optionsOpen = false
 			laptopOpen = false
 			phoneOpen = false
 		end
@@ -1874,6 +2263,7 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 		notesOpen = not notesOpen
 		if notesOpen then
 			shopOpen = false
+			extraState.optionsOpen = false
 		end
 		UIController.Refresh()
 	end)
@@ -1925,6 +2315,67 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 			slotItemIcons[itemKey] = icFrame
 		end
 
+		-- Ikon Kunci khusus investigasi Shift 5 (emas dengan lubang cincin & 2 gigi)
+		local existingKeyIcon = dynHolder:FindFirstChild("Icon_Kunci")
+		local keyIconFrame: Frame
+		if existingKeyIcon and existingKeyIcon:IsA("Frame") then
+			keyIconFrame = existingKeyIcon
+		else
+			keyIconFrame = Instance.new("Frame")
+			keyIconFrame.Name = "Icon_Kunci"
+			keyIconFrame.Size = UDim2.new(1, 0, 1, 0)
+			keyIconFrame.BackgroundTransparency = 1
+			keyIconFrame.Rotation = -35
+			keyIconFrame.Parent = dynHolder
+
+			local kGold = Color3.fromRGB(245, 196, 66)
+			local kEdge = Color3.fromRGB(255, 236, 150)
+
+			local ring = Instance.new("Frame")
+			ring.AnchorPoint = Vector2.new(0.5, 0.5)
+			ring.Position = UDim2.new(0.28, 0, 0.5, 0)
+			ring.Size = UDim2.new(0, 16, 0, 16)
+			ring.BackgroundColor3 = kGold
+			ring.BorderSizePixel = 0
+			ring.Parent = keyIconFrame
+			addCorner(ring, 8)
+			addStroke(ring, kEdge, 1)
+
+			local hole = Instance.new("Frame")
+			hole.AnchorPoint = Vector2.new(0.5, 0.5)
+			hole.Position = UDim2.new(0.5, 0, 0.5, 0)
+			hole.Size = UDim2.new(0, 6, 0, 6)
+			hole.BackgroundColor3 = Color3.fromRGB(28, 34, 42)
+			hole.BorderSizePixel = 0
+			hole.Parent = ring
+			addCorner(hole, 3)
+
+			local shaft = Instance.new("Frame")
+			shaft.AnchorPoint = Vector2.new(0, 0.5)
+			shaft.Position = UDim2.new(0.38, 0, 0.5, 0)
+			shaft.Size = UDim2.new(0, 22, 0, 5)
+			shaft.BackgroundColor3 = kGold
+			shaft.BorderSizePixel = 0
+			shaft.Parent = keyIconFrame
+			addCorner(shaft, 2)
+
+			local t1 = Instance.new("Frame")
+			t1.Position = UDim2.new(0.68, 0, 0.5, 2)
+			t1.Size = UDim2.new(0, 4, 0, 8)
+			t1.BackgroundColor3 = kGold
+			t1.BorderSizePixel = 0
+			t1.Parent = keyIconFrame
+
+			local t2 = Instance.new("Frame")
+			t2.Position = UDim2.new(0.80, 0, 0.5, 2)
+			t2.Size = UDim2.new(0, 4, 0, 6)
+			t2.BackgroundColor3 = kGold
+			t2.BorderSizePixel = 0
+			t2.Parent = keyIconFrame
+		end
+		keyIconFrame.Visible = false
+		slotItemIcons["Kunci"] = keyIconFrame
+
 		slotBtn.Visible = false
 		slotBtn.MouseButton1Click:Connect(function()
 			UIController.ToggleEquipSlot(idx)
@@ -1945,12 +2396,102 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	heldItemView = hudFrame:WaitForChild("HeldItemView") :: Frame
 	heldItemView.Visible = false
 	heldSpriteHolder = heldItemView:WaitForChild("SpriteHolder") :: Frame
+	local heldKeySprite: Frame
+	do
+		local existingHeldKey = heldSpriteHolder:FindFirstChild("HeldSprite_Kunci")
+		if existingHeldKey and existingHeldKey:IsA("Frame") then
+			heldKeySprite = existingHeldKey
+		else
+			local hk = Instance.new("Frame")
+			hk.Name = "HeldSprite_Kunci"
+			hk.AnchorPoint = Vector2.new(0.5, 0.5)
+			hk.Position = UDim2.new(0.5, 0, 0.5, 0)
+			hk.Size = UDim2.new(0, 170, 0, 96)
+			hk.BackgroundTransparency = 1
+			hk.Rotation = -28
+			hk.Parent = heldSpriteHolder
+
+			local kGold = Color3.fromRGB(245, 196, 66)
+			local kDark = Color3.fromRGB(168, 122, 24)
+			local kShine = Color3.fromRGB(255, 242, 175)
+
+			local ring = Instance.new("Frame")
+			ring.AnchorPoint = Vector2.new(0.5, 0.5)
+			ring.Position = UDim2.new(0.24, 0, 0.48, 0)
+			ring.Size = UDim2.new(0, 64, 0, 64)
+			ring.BackgroundColor3 = kGold
+			ring.BorderSizePixel = 0
+			ring.Parent = hk
+			addCorner(ring, 32)
+			addStroke(ring, kDark, 3)
+
+			local shine = Instance.new("Frame")
+			shine.Position = UDim2.new(0, 10, 0, 8)
+			shine.Size = UDim2.new(0, 18, 0, 8)
+			shine.BackgroundColor3 = kShine
+			shine.BackgroundTransparency = 0.25
+			shine.BorderSizePixel = 0
+			shine.Parent = ring
+			addCorner(shine, 4)
+
+			local hole = Instance.new("Frame")
+			hole.AnchorPoint = Vector2.new(0.5, 0.5)
+			hole.Position = UDim2.new(0.5, 0, 0.5, 0)
+			hole.Size = UDim2.new(0, 22, 0, 22)
+			hole.BackgroundColor3 = Color3.fromRGB(20, 26, 32)
+			hole.BackgroundTransparency = 0.15
+			hole.BorderSizePixel = 0
+			hole.Parent = ring
+			addCorner(hole, 11)
+			addStroke(hole, kDark, 2)
+
+			local shaft = Instance.new("Frame")
+			shaft.AnchorPoint = Vector2.new(0, 0.5)
+			shaft.Position = UDim2.new(0.38, 0, 0.48, 0)
+			shaft.Size = UDim2.new(0, 96, 0, 18)
+			shaft.BackgroundColor3 = kGold
+			shaft.BorderSizePixel = 0
+			shaft.Parent = hk
+			addCorner(shaft, 4)
+			addStroke(shaft, kDark, 2.5)
+
+			local shaftHi = Instance.new("Frame")
+			shaftHi.Position = UDim2.new(0, 4, 0, 3)
+			shaftHi.Size = UDim2.new(1, -8, 0, 4)
+			shaftHi.BackgroundColor3 = kShine
+			shaftHi.BackgroundTransparency = 0.35
+			shaftHi.BorderSizePixel = 0
+			shaftHi.Parent = shaft
+
+			local t1 = Instance.new("Frame")
+			t1.Position = UDim2.new(0.68, 0, 0.56, 0)
+			t1.Size = UDim2.new(0, 14, 0, 30)
+			t1.BackgroundColor3 = kGold
+			t1.BorderSizePixel = 0
+			t1.Parent = hk
+			addCorner(t1, 2)
+			addStroke(t1, kDark, 2)
+
+			local t2 = Instance.new("Frame")
+			t2.Position = UDim2.new(0.81, 0, 0.56, 0)
+			t2.Size = UDim2.new(0, 14, 0, 22)
+			t2.BackgroundColor3 = kGold
+			t2.BorderSizePixel = 0
+			t2.Parent = hk
+			addCorner(t2, 2)
+			addStroke(t2, kDark, 2)
+
+			heldKeySprite = hk
+		end
+		heldKeySprite.Visible = false
+	end
 	heldSprites = {
 		AirPutih = heldSpriteHolder:WaitForChild("HeldSprite_AirPutih") :: Frame,
 		Kopi = heldSpriteHolder:WaitForChild("HeldSprite_Kopi") :: Frame,
 		Teh = heldSpriteHolder:WaitForChild("HeldSprite_Teh") :: Frame,
 		Mie = heldSpriteHolder:WaitForChild("HeldSprite_Mie") :: Frame,
 		Pentungan = heldSpriteHolder:WaitForChild("HeldSprite_Pentungan") :: Frame,
+		Kunci = heldKeySprite,
 	}
 	heldTapUseBtn = heldItemView:WaitForChild("TapUseBtn") :: TextButton
 	useHeldItemBtn = heldItemView:WaitForChild("UseHeldItemBtn") :: TextButton
@@ -2244,7 +2785,7 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 				return
 			end
 			AudioController.PlayKeypadBeepSound()
-			if string.len(dialedDigits) < 4 then
+			if string.len(dialedDigits) < 3 then
 				dialedDigits = dialedDigits .. tostring(d)
 				updateDialDisplay()
 			end
@@ -2265,35 +2806,7 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 
 	local callBtn = keypadGrid:WaitForChild("CallBtn") :: TextButton
 	callBtn.MouseButton1Click:Connect(function()
-		if isCallingPhone then
-			return
-		end
-		AudioController.PlayKeypadBeepSound()
-		if dialedDigits == "" then
-			phoneTranscriptLabel.Text =
-				"Masukkan nomor telepon kamar asrama terlebih dahulu (Contoh: 101, 201, 104, 105)."
-			return
-		end
-		isCallingPhone = true
-		local numToCall = dialedDigits
-		AudioController.PlayPhoneRingSound()
-		phoneTranscriptLabel.Text = "🔔 Tuuut... Tuuut... Menghubungi nomor kamar [" .. numToCall .. "]..."
-		task.delay(1.1, function()
-			isCallingPhone = false
-			dialedDigits = ""
-			updateDialDisplay()
-			if
-				sendAction
-				and latestState
-				and (latestState.phase == "Active" or latestState.phase == "WaitingForGate")
-			then
-				sendAction(RemoteNames.ACTIONS.CALL_DORM, { roomCode = numToCall })
-				if numToCall == "505" then
-					phoneOpen = false
-					UIController.Refresh()
-				end
-			end
-		end)
+		executeInterkomCall()
 	end)
 	updateDialDisplay()
 
@@ -2782,441 +3295,800 @@ function UIController.Init(onAction: (actionType: string, payload: any) -> ())
 	end)
 
 	-- 11. Game Over Panel
-	gameOverFrame = screenGui:WaitForChild("GameOverPanel") :: Frame
-	gameOverFrame.Visible = false
-	local gameOverCard = gameOverFrame:WaitForChild("GameOverCard") :: Frame
-	gameOverMetaLabel = gameOverCard:WaitForChild("GameOverMetaLabel") :: TextLabel
-	gameOverCauseLabel = gameOverCard:WaitForChild("GameOverCauseLabel") :: TextLabel
-	gameOverDescLabel = gameOverCard:WaitForChild("GameOverDescLabel") :: TextLabel
-
-	local retryBtn = gameOverCard:WaitForChild("RetryShiftBtn") :: TextButton
-	gameOverRetryBtn = retryBtn
-	retryBtn.MouseButton1Click:Connect(function()
-		AudioController.StopHorrorSounds()
-		AudioController.StopShift5ChaseAudio()
+	do
+		gameOverFrame = screenGui:WaitForChild("GameOverPanel") :: Frame
 		gameOverFrame.Visible = false
-		if sendAction then
-			sendAction(RemoteNames.ACTIONS.RETRY_SHIFT, {})
-		end
-	end)
+		local gameOverCard = gameOverFrame:WaitForChild("GameOverCard") :: Frame
+		extraUi.gameOverCardFrame = gameOverCard
+		extraUi.gameOverQuoteBar = gameOverCard:WaitForChild("QuoteBar") :: Frame
+		gameOverMetaLabel = gameOverCard:WaitForChild("GameOverMetaLabel") :: TextLabel
+		gameOverCauseLabel = gameOverCard:WaitForChild("GameOverCauseLabel") :: TextLabel
+		gameOverDescLabel = gameOverCard:WaitForChild("GameOverDescLabel") :: TextLabel
 
-	local backLobbyBtn = gameOverCard:WaitForChild("BackLobbyBtn") :: TextButton
-	gameOverBackLobbyBtn = backLobbyBtn
-	backLobbyBtn.MouseButton1Click:Connect(function()
-		AudioController.StopHorrorSounds()
-		AudioController.StopShift5ChaseAudio()
-		gameOverFrame.Visible = false
-		if sendAction then
-			sendAction(RemoteNames.ACTIONS.RETURN_TO_LOBBY, {})
-		end
-	end)
+		local retryBtn = gameOverCard:WaitForChild("RetryShiftBtn") :: TextButton
+		gameOverRetryBtn = retryBtn
+		retryBtn.MouseButton1Click:Connect(function()
+			AudioController.StopHorrorSounds()
+			AudioController.StopShift5ChaseAudio()
+			gameOverFrame.Visible = false
+			if sendAction then
+				sendAction(RemoteNames.ACTIONS.RETRY_SHIFT, {})
+			end
+		end)
+
+		local backLobbyBtn = gameOverCard:WaitForChild("BackLobbyBtn") :: TextButton
+		gameOverBackLobbyBtn = backLobbyBtn
+		backLobbyBtn.MouseButton1Click:Connect(function()
+			AudioController.StopHorrorSounds()
+			AudioController.StopShift5ChaseAudio()
+			gameOverFrame.Visible = false
+			if sendAction then
+				sendAction(RemoteNames.ACTIONS.RETURN_TO_LOBBY, {})
+			end
+		end)
+	end
 
 	-- 12. Laporan Selesai Shift
-	resultFrame = screenGui:WaitForChild("ShiftReportPanel") :: Frame
-	resultFrame.Visible = false
-	reportHeaderLabel = resultFrame:WaitForChild("ReportHeaderLabel") :: TextLabel
-	local tvRow = resultFrame:WaitForChild("TotalVisitorsValRow") :: Frame
-	totalVisitorsVal = tvRow:WaitForChild("TotalVisitorsVal") :: TextLabel
-	local taRow = resultFrame:WaitForChild("TotalAnomaliesValRow") :: Frame
-	totalAnomaliesVal = taRow:WaitForChild("TotalAnomaliesVal") :: TextLabel
-	local arRow = resultFrame:WaitForChild("AnomalyRejectedValRow") :: Frame
-	anomalyRejectedVal = arRow:WaitForChild("AnomalyRejectedVal") :: TextLabel
-	local apRow = resultFrame:WaitForChild("AnomalyPassedValRow") :: Frame
-	anomalyPassedVal = apRow:WaitForChild("AnomalyPassedVal") :: TextLabel
+	do
+		local rFrame = screenGui:WaitForChild("ShiftReportPanel") :: Frame
+		rFrame.Visible = false
+		reportUi.frame = rFrame
+		reportUi.headerLabel = rFrame:WaitForChild("ReportHeaderLabel") :: TextLabel
+		local tvRow = rFrame:WaitForChild("TotalVisitorsValRow") :: Frame
+		reportUi.totalVisitorsVal = tvRow:WaitForChild("TotalVisitorsVal") :: TextLabel
+		local taRow = rFrame:WaitForChild("TotalAnomaliesValRow") :: Frame
+		reportUi.totalAnomaliesVal = taRow:WaitForChild("TotalAnomaliesVal") :: TextLabel
+		local arRow = rFrame:WaitForChild("AnomalyRejectedValRow") :: Frame
+		reportUi.anomalyRejectedVal = arRow:WaitForChild("AnomalyRejectedVal") :: TextLabel
+		local apRow = rFrame:WaitForChild("AnomalyPassedValRow") :: Frame
+		reportUi.anomalyPassedVal = apRow:WaitForChild("AnomalyPassedVal") :: TextLabel
 
-	shift5SummaryBox = resultFrame:WaitForChild("Shift5SummaryBox") :: Frame
-	shift5SummaryTitle = shift5SummaryBox:WaitForChild("Shift5SummaryTitle") :: TextLabel
-	shift5SummaryDesc = shift5SummaryBox:WaitForChild("Shift5SummaryDesc") :: TextLabel
+		reportUi.shift5SummaryBox = rFrame:WaitForChild("Shift5SummaryBox") :: Frame
+		reportUi.shift5SummaryTitle = reportUi.shift5SummaryBox:WaitForChild("Shift5SummaryTitle") :: TextLabel
+		reportUi.shift5SummaryDesc = reportUi.shift5SummaryBox:WaitForChild("Shift5SummaryDesc") :: TextLabel
 
-	local accPill = resultFrame:WaitForChild("AccuracyValPill") :: Frame
-	accuracyVal = accPill:WaitForChild("AccuracyVal") :: TextLabel
-	local salPill = resultFrame:WaitForChild("SalaryValPill") :: Frame
-	salaryVal = salPill:WaitForChild("SalaryVal") :: TextLabel
-	local tcPill = resultFrame:WaitForChild("TotalCoinsValPill") :: Frame
-	totalCoinsVal = tcPill:WaitForChild("TotalCoinsVal") :: TextLabel
+		local accPill = rFrame:WaitForChild("AccuracyValPill") :: Frame
+		reportUi.accuracyVal = accPill:WaitForChild("AccuracyVal") :: TextLabel
+		local salPill = rFrame:WaitForChild("SalaryValPill") :: Frame
+		reportUi.salaryVal = salPill:WaitForChild("SalaryVal") :: TextLabel
+		local tcPill = rFrame:WaitForChild("TotalCoinsValPill") :: Frame
+		reportUi.totalCoinsVal = tcPill:WaitForChild("TotalCoinsVal") :: TextLabel
 
-	rankBonusLabel = resultFrame:WaitForChild("RankBonusLabel") :: TextLabel
-	local rankCircle = resultFrame:WaitForChild("RankCircle") :: Frame
-	rankLetterLabel = rankCircle:WaitForChild("RankLetterLabel") :: TextLabel
+		reportUi.rankBonusLabel = rFrame:WaitForChild("RankBonusLabel") :: TextLabel
+		local rankCircle = rFrame:WaitForChild("RankCircle") :: Frame
+		reportUi.rankLetterLabel = rankCircle:WaitForChild("RankLetterLabel") :: TextLabel
 
-	local nextBtn = resultFrame:WaitForChild("NextShiftBtn") :: TextButton
-	local closeReportBtn = resultFrame:WaitForChild("CloseReportBtn") :: TextButton
-	local function proceedNextShift()
-		shopOpen = false
-		if sendAction then
-			sendAction(RemoteNames.ACTIONS.NEXT_SHIFT, {})
+		local nextBtn = rFrame:WaitForChild("NextShiftBtn") :: TextButton
+		local closeReportBtn = rFrame:WaitForChild("CloseReportBtn") :: TextButton
+		local function proceedNextShift()
+			shopOpen = false
+			if sendAction then
+				sendAction(RemoteNames.ACTIONS.NEXT_SHIFT, {})
+			end
 		end
+		nextBtn.MouseButton1Click:Connect(proceedNextShift)
+		closeReportBtn.MouseButton1Click:Connect(proceedNextShift)
 	end
-	nextBtn.MouseButton1Click:Connect(proceedNextShift)
-	closeReportBtn.MouseButton1Click:Connect(proceedNextShift)
 
 	-- 13. Robux Confirm Panel
-	robuxConfirmFrame = screenGui:WaitForChild("RobuxConfirmPanel") :: Frame
-	robuxConfirmFrame.Visible = false
-	local rIconBox = robuxConfirmFrame:WaitForChild("RobuxIconBox") :: Frame
-	robuxCoffeeIcon = rIconBox:WaitForChild("CoffeeIcon") :: Frame
-	robuxPentunganIcon = rIconBox:WaitForChild("PentunganIcon") :: Frame
-	robuxItemTitleLabel = robuxConfirmFrame:WaitForChild("RobuxItemTitleLabel") :: TextLabel
-	local tagPill = robuxConfirmFrame:WaitForChild("TagPill") :: Frame
-	robuxItemTagLabel = tagPill:WaitForChild("RobuxItemTagLabel") :: TextLabel
-	robuxItemDescLabel = robuxConfirmFrame:WaitForChild("RobuxItemDescLabel") :: TextLabel
-	robuxConfirmQuestionLabel = robuxConfirmFrame:WaitForChild("RobuxConfirmQuestionLabel") :: TextLabel
-	robuxConfirmBuyBtn = robuxConfirmFrame:WaitForChild("RobuxBuyBtn") :: TextButton
-	local robuxCancelBtn = robuxConfirmFrame:WaitForChild("RobuxCancelBtn") :: TextButton
-	local closeRobuxBtn = robuxConfirmFrame:WaitForChild("CloseRobuxBtn") :: TextButton
+	do
+		local rcFrame = screenGui:WaitForChild("RobuxConfirmPanel") :: Frame
+		rcFrame.Visible = false
+		robuxUi.frame = rcFrame
+		local rIconBox = rcFrame:WaitForChild("RobuxIconBox") :: Frame
+		robuxUi.coffeeIcon = rIconBox:WaitForChild("CoffeeIcon") :: Frame
+		robuxUi.pentunganIcon = rIconBox:WaitForChild("PentunganIcon") :: Frame
+		robuxUi.titleLabel = rcFrame:WaitForChild("RobuxItemTitleLabel") :: TextLabel
+		local tagPill = rcFrame:WaitForChild("TagPill") :: Frame
+		robuxUi.tagLabel = tagPill:WaitForChild("RobuxItemTagLabel") :: TextLabel
+		robuxUi.descLabel = rcFrame:WaitForChild("RobuxItemDescLabel") :: TextLabel
+		robuxUi.questionLabel = rcFrame:WaitForChild("RobuxConfirmQuestionLabel") :: TextLabel
+		robuxUi.buyBtn = rcFrame:WaitForChild("RobuxBuyBtn") :: TextButton
+		local robuxCancelBtn = rcFrame:WaitForChild("RobuxCancelBtn") :: TextButton
+		local closeRobuxBtn = rcFrame:WaitForChild("CloseRobuxBtn") :: TextButton
 
-	robuxConfirmBuyBtn.MouseButton1Click:Connect(function()
-		robuxConfirmFrame.Visible = false
-		if sendAction and pendingRobuxItemType ~= "" then
-			sendAction(RemoteNames.ACTIONS.BUY_ROBUX_ITEM, {
-				itemType = pendingRobuxItemType,
-			})
-		end
-	end)
-	robuxCancelBtn.MouseButton1Click:Connect(function()
-		robuxConfirmFrame.Visible = false
-	end)
-	closeRobuxBtn.MouseButton1Click:Connect(function()
-		robuxConfirmFrame.Visible = false
-	end)
-
-	-- 14. Lobby Game Utama (ITK Anomalies — Siap Save & Publish)
-	local existingLobby = screenGui:FindFirstChild("LobbyPanel")
-	if existingLobby then
-		existingLobby:Destroy()
+		robuxUi.buyBtn.MouseButton1Click:Connect(function()
+			robuxUi.frame.Visible = false
+			if sendAction and robuxUi.pendingItemType ~= "" then
+				sendAction(RemoteNames.ACTIONS.BUY_ROBUX_ITEM, {
+					itemType = robuxUi.pendingItemType,
+					targetUserId = robuxUi.pendingTargetUserId,
+				})
+			end
+		end)
+		robuxCancelBtn.MouseButton1Click:Connect(function()
+			robuxUi.frame.Visible = false
+		end)
+		closeRobuxBtn.MouseButton1Click:Connect(function()
+			robuxUi.frame.Visible = false
+		end)
 	end
 
-	local lobbyOverlay = Instance.new("Frame")
-	lobbyOverlay.Name = "LobbyPanel"
-	lobbyOverlay.Size = UDim2.new(1, 0, 1, 0)
-	lobbyOverlay.BackgroundColor3 = Color3.fromRGB(4, 12, 18)
-	lobbyOverlay.BackgroundTransparency = 0.36
-	lobbyOverlay.BorderSizePixel = 0
-	lobbyOverlay.ZIndex = 40
-	lobbyOverlay.Visible = true
-	lobbyOverlay.Parent = screenGui
-	lobbyFrame = lobbyOverlay
+	-- 14. Lobby Game Utama (Desain Teal & Bingkai Putih Ornamental Khas ITK Anomalies)
+	do
+		local existingLobby = screenGui:FindFirstChild("LobbyPanel")
+		if existingLobby then
+			existingLobby:Destroy()
+		end
 
-	-- Gradien halus sisi kiri agar teks tajam di atas kamera malam Pos Satpam
-	local lobbyGrad = Instance.new("UIGradient")
-	lobbyGrad.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(4, 14, 22)),
-		ColorSequenceKeypoint.new(0.55, Color3.fromRGB(6, 18, 28)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(4, 12, 18)),
-	})
-	lobbyGrad.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.08),
-		NumberSequenceKeypoint.new(0.55, 0.32),
-		NumberSequenceKeypoint.new(1, 0.72),
-	})
-	lobbyGrad.Parent = lobbyOverlay
+		local lobbyOverlay = Instance.new("Frame")
+		lobbyOverlay.Name = "LobbyPanel"
+		lobbyOverlay.Size = UDim2.new(1, 0, 1, 0)
+		lobbyOverlay.BackgroundColor3 = Color3.fromRGB(5, 14, 20)
+		lobbyOverlay.BackgroundTransparency = 0.42
+		lobbyOverlay.BorderSizePixel = 0
+		lobbyOverlay.ZIndex = 40
+		lobbyOverlay.Visible = true
+		lobbyOverlay.Parent = screenGui
+		extraUi.lobbyFrame = lobbyOverlay
 
-	local lobbyCard = Instance.new("Frame")
-	lobbyCard.Name = "LobbyMenuCard"
-	lobbyCard.AnchorPoint = Vector2.new(0, 0.5)
-	lobbyCard.Position = UDim2.new(0, 64, 0.5, 0)
-	lobbyCard.Size = UDim2.new(0, 460, 0, 510)
-	lobbyCard.BackgroundColor3 = Color3.fromRGB(8, 24, 34)
-	lobbyCard.BackgroundTransparency = 0.12
-	lobbyCard.BorderSizePixel = 0
-	lobbyCard.ZIndex = 42
-	lobbyCard.Parent = lobbyOverlay
-	addCorner(lobbyCard, 14)
-	addStroke(lobbyCard, Color3.fromRGB(251, 176, 59), 1.6)
+		local lobbyCard = Instance.new("Frame")
+		lobbyCard.Name = "LobbyMenuCard"
+		lobbyCard.AnchorPoint = Vector2.new(0, 0.5)
+		lobbyCard.Position = UDim2.new(0, 64, 0.5, 0)
+		lobbyCard.Size = UDim2.new(0, 464, 0, 506)
+		lobbyCard.BackgroundColor3 = COLOR_PANEL_TEAL
+		lobbyCard.BackgroundTransparency = 0
+		lobbyCard.BorderSizePixel = 0
+		lobbyCard.ZIndex = 42
+		lobbyCard.Parent = lobbyOverlay
+		addOrnamentalBorder(lobbyCard, 43)
 
-	local badgeLbl = Instance.new("TextLabel")
-	badgeLbl.Size = UDim2.new(1, -56, 0, 22)
-	badgeLbl.Position = UDim2.new(0, 28, 0, 26)
-	badgeLbl.BackgroundTransparency = 1
-	badgeLbl.Text = "INSTITUT TEKNOLOGI KALIMANTAN  ·  POS SATPAM MALAM"
-	badgeLbl.TextColor3 = COLOR_ALERT_AMBER
-	badgeLbl.Font = Enum.Font.GothamBold
-	badgeLbl.TextSize = 11
-	badgeLbl.TextXAlignment = Enum.TextXAlignment.Left
-	badgeLbl.ZIndex = 43
-	badgeLbl.Parent = lobbyCard
+		local badgeLbl = Instance.new("TextLabel")
+		badgeLbl.Size = UDim2.new(1, -56, 0, 20)
+		badgeLbl.Position = UDim2.new(0, 28, 0, 26)
+		badgeLbl.BackgroundTransparency = 1
+		badgeLbl.Text = "INSTITUT TEKNOLOGI KALIMANTAN  /  POS SATPAM MALAM"
+		badgeLbl.TextColor3 = Color3.fromRGB(168, 194, 204)
+		badgeLbl.Font = Enum.Font.Merriweather
+		badgeLbl.TextSize = 11
+		badgeLbl.TextXAlignment = Enum.TextXAlignment.Left
+		badgeLbl.ZIndex = 43
+		badgeLbl.Parent = lobbyCard
 
-	local titleLbl = Instance.new("TextLabel")
-	titleLbl.Size = UDim2.new(1, -56, 0, 52)
-	titleLbl.Position = UDim2.new(0, 28, 0, 52)
-	titleLbl.BackgroundTransparency = 1
-	titleLbl.Text = "ITK ANOMALIES"
-	titleLbl.TextColor3 = COLOR_ICE_WHITE
-	titleLbl.Font = Enum.Font.GothamBlack
-	titleLbl.TextSize = 40
-	titleLbl.TextXAlignment = Enum.TextXAlignment.Left
-	titleLbl.ZIndex = 43
-	titleLbl.Parent = lobbyCard
+		local titleLbl = Instance.new("TextLabel")
+		titleLbl.Size = UDim2.new(1, -56, 0, 48)
+		titleLbl.Position = UDim2.new(0, 28, 0, 50)
+		titleLbl.BackgroundTransparency = 1
+		titleLbl.Text = "ITK ANOMALIES"
+		titleLbl.TextColor3 = COLOR_ICE_WHITE
+		titleLbl.Font = Enum.Font.Merriweather
+		titleLbl.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		titleLbl.TextSize = 36
+		titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+		titleLbl.ZIndex = 43
+		titleLbl.Parent = lobbyCard
 
-	local accentLine = Instance.new("Frame")
-	accentLine.Size = UDim2.new(0, 110, 0, 3)
-	accentLine.Position = UDim2.new(0, 28, 0, 110)
-	accentLine.BackgroundColor3 = COLOR_ALERT_AMBER
-	accentLine.BorderSizePixel = 0
-	accentLine.ZIndex = 43
-	accentLine.Parent = lobbyCard
-	addCorner(accentLine, 2)
+		local accentLine = Instance.new("Frame")
+		accentLine.Size = UDim2.new(1, -56, 0, 2)
+		accentLine.Position = UDim2.new(0, 28, 0, 106)
+		accentLine.BackgroundColor3 = Color3.fromRGB(168, 194, 204)
+		accentLine.BackgroundTransparency = 0.45
+		accentLine.BorderSizePixel = 0
+		accentLine.ZIndex = 43
+		accentLine.Parent = lobbyCard
 
-	local subLbl = Instance.new("TextLabel")
-	subLbl.Size = UDim2.new(1, -56, 0, 48)
-	subLbl.Position = UDim2.new(0, 28, 0, 124)
-	subLbl.BackgroundTransparency = 1
-	subLbl.Text = "Periksa kartu identitas, cek data laptop & interkom asrama, tolak anomali, dan bertahan hingga pukul 06:00 WITA."
-	subLbl.TextColor3 = Color3.fromRGB(192, 214, 224)
-	subLbl.Font = Enum.Font.Gotham
-	subLbl.TextSize = 14
-	subLbl.TextWrapped = true
-	subLbl.TextXAlignment = Enum.TextXAlignment.Left
-	subLbl.TextYAlignment = Enum.TextYAlignment.Top
-	subLbl.ZIndex = 43
-	subLbl.Parent = lobbyCard
+		local subLbl = Instance.new("TextLabel")
+		subLbl.Size = UDim2.new(1, -56, 0, 50)
+		subLbl.Position = UDim2.new(0, 28, 0, 118)
+		subLbl.BackgroundTransparency = 1
+		subLbl.Text = "Periksa kartu identitas, cek data laptop & interkom asrama, tolak anomali, dan bertahan bersama tim (hingga 4 pemain) sampai pukul 06:00 WITA."
+		subLbl.TextColor3 = Color3.fromRGB(224, 238, 244)
+		subLbl.Font = Enum.Font.Merriweather
+		subLbl.TextSize = 13
+		subLbl.TextWrapped = true
+		subLbl.TextXAlignment = Enum.TextXAlignment.Left
+		subLbl.TextYAlignment = Enum.TextYAlignment.Top
+		subLbl.ZIndex = 43
+		subLbl.Parent = lobbyCard
 
-	local statsPill = Instance.new("Frame")
-	statsPill.Size = UDim2.new(1, -56, 0, 34)
-	statsPill.Position = UDim2.new(0, 28, 0, 184)
-	statsPill.BackgroundColor3 = Color3.fromRGB(14, 42, 58)
-	statsPill.BorderSizePixel = 0
-	statsPill.ZIndex = 43
-	statsPill.Parent = lobbyCard
-	addCorner(statsPill, 8)
-	addStroke(statsPill, Color3.fromRGB(57, 98, 125), 1.2)
+		local statsPill = Instance.new("Frame")
+		statsPill.Size = UDim2.new(1, -56, 0, 34)
+		statsPill.Position = UDim2.new(0, 28, 0, 178)
+		statsPill.BackgroundColor3 = COLOR_PANEL_DARK
+		statsPill.BorderSizePixel = 0
+		statsPill.ZIndex = 43
+		statsPill.Parent = lobbyCard
 
-	local statsText = Instance.new("TextLabel")
-	statsText.Size = UDim2.new(1, -20, 1, 0)
-	statsText.Position = UDim2.new(0, 10, 0, 0)
-	statsText.BackgroundTransparency = 1
-	statsText.Text = "Rekor Shift Tertinggi: Shift 1   ·   Coins: 0"
-	statsText.TextColor3 = COLOR_ICE_WHITE
-	statsText.Font = Enum.Font.GothamSemibold
-	statsText.TextSize = 13
-	statsText.TextXAlignment = Enum.TextXAlignment.Left
-	statsText.ZIndex = 44
-	statsText.Parent = statsPill
-	lobbyStatsLabel = statsText
+		local statsText = Instance.new("TextLabel")
+		statsText.Size = UDim2.new(1, -20, 1, 0)
+		statsText.Position = UDim2.new(0, 10, 0, 0)
+		statsText.BackgroundTransparency = 1
+		statsText.Text = "Rekor: Shift 1   |   Coins: 0   |   Tim: 1/4"
+		statsText.TextColor3 = COLOR_ICE_WHITE
+		statsText.Font = Enum.Font.RobotoMono
+		statsText.FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		statsText.TextSize = 13
+		statsText.TextXAlignment = Enum.TextXAlignment.Left
+		statsText.ZIndex = 44
+		statsText.Parent = statsPill
+		extraUi.lobbyStatsLabel = statsText
 
-	local btnStack = Instance.new("Frame")
-	btnStack.Size = UDim2.new(1, -56, 0, 220)
-	btnStack.Position = UDim2.new(0, 28, 0, 236)
-	btnStack.BackgroundTransparency = 1
-	btnStack.ZIndex = 43
-	btnStack.Parent = lobbyCard
+		local btnStack = Instance.new("Frame")
+		btnStack.Size = UDim2.new(1, -56, 0, 224)
+		btnStack.Position = UDim2.new(0, 28, 0, 228)
+		btnStack.BackgroundTransparency = 1
+		btnStack.ZIndex = 43
+		btnStack.Parent = lobbyCard
 
-	local btnList = Instance.new("UIListLayout")
-	btnList.Padding = UDim.new(0, 12)
-	btnList.SortOrder = Enum.SortOrder.LayoutOrder
-	btnList.Parent = btnStack
+		local btnList = Instance.new("UIListLayout")
+		btnList.Padding = UDim.new(0, 10)
+		btnList.SortOrder = Enum.SortOrder.LayoutOrder
+		btnList.Parent = btnStack
 
-	local playBtn = Instance.new("TextButton")
-	playBtn.Name = "PlayShiftBtn"
-	playBtn.LayoutOrder = 1
-	playBtn.Size = UDim2.new(1, 0, 0, 52)
-	playBtn.BackgroundColor3 = COLOR_ALERT_AMBER
-	playBtn.Text = "▶   MULAI JAGA (SHIFT 1)"
-	playBtn.TextColor3 = Color3.fromRGB(12, 24, 34)
-	playBtn.Font = Enum.Font.GothamBlack
-	playBtn.TextSize = 17
-	playBtn.AutoButtonColor = true
-	playBtn.ZIndex = 44
-	playBtn.Parent = btnStack
-	addCorner(playBtn, 10)
+		local playBtn = Instance.new("TextButton")
+		playBtn.Name = "PlayShiftBtn"
+		playBtn.LayoutOrder = 1
+		playBtn.Size = UDim2.new(1, 0, 0, 46)
+		playBtn.BackgroundColor3 = COLOR_ICE_WHITE
+		playBtn.Text = "Mulai Jaga (Shift 1)"
+		playBtn.TextColor3 = COLOR_DARK_TEAL
+		playBtn.Font = Enum.Font.Merriweather
+		playBtn.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		playBtn.TextSize = 17
+		playBtn.AutoButtonColor = true
+		playBtn.ZIndex = 44
+		playBtn.Parent = btnStack
+		addCorner(playBtn, 6)
 
-	local continueBtn = Instance.new("TextButton")
-	continueBtn.Name = "ContinueShiftBtn"
-	continueBtn.LayoutOrder = 2
-	continueBtn.Size = UDim2.new(1, 0, 0, 46)
-	continueBtn.BackgroundColor3 = Color3.fromRGB(22, 80, 99)
-	continueBtn.Text = "↻   LANJUTKAN SHIFT 2"
-	continueBtn.TextColor3 = COLOR_ICE_WHITE
-	continueBtn.Font = Enum.Font.GothamBold
-	continueBtn.TextSize = 15
-	continueBtn.Visible = false
-	continueBtn.ZIndex = 44
-	continueBtn.Parent = btnStack
-	addCorner(continueBtn, 10)
-	addStroke(continueBtn, COLOR_ALERT_AMBER, 1.4)
-	lobbyContinueBtn = continueBtn
+		local continueBtn = Instance.new("TextButton")
+		continueBtn.Name = "ContinueShiftBtn"
+		continueBtn.LayoutOrder = 2
+		continueBtn.Size = UDim2.new(1, 0, 0, 42)
+		continueBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
+		continueBtn.Text = "Lanjutkan Shift 2"
+		continueBtn.TextColor3 = COLOR_ICE_WHITE
+		continueBtn.Font = Enum.Font.Merriweather
+		continueBtn.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		continueBtn.TextSize = 15
+		continueBtn.Visible = false
+		continueBtn.ZIndex = 44
+		continueBtn.Parent = btnStack
+		addCorner(continueBtn, 6)
+		addStroke(continueBtn, COLOR_ICE_WHITE, 1.2)
+		extraUi.lobbyContinueBtn = continueBtn
 
-	local infoRow = Instance.new("Frame")
-	infoRow.LayoutOrder = 3
-	infoRow.Size = UDim2.new(1, 0, 0, 42)
-	infoRow.BackgroundTransparency = 1
-	infoRow.ZIndex = 44
-	infoRow.Parent = btnStack
+		local infoRow = Instance.new("Frame")
+		infoRow.LayoutOrder = 3
+		infoRow.Size = UDim2.new(1, 0, 0, 40)
+		infoRow.BackgroundTransparency = 1
+		infoRow.ZIndex = 44
+		infoRow.Parent = btnStack
 
-	local guideBtn = Instance.new("TextButton")
-	guideBtn.Size = UDim2.new(0.48, 0, 1, 0)
-	guideBtn.Position = UDim2.new(0, 0, 0, 0)
-	guideBtn.BackgroundColor3 = Color3.fromRGB(16, 46, 62)
-	guideBtn.Text = "📖  CARA BERMAIN"
-	guideBtn.TextColor3 = COLOR_ICE_WHITE
-	guideBtn.Font = Enum.Font.GothamBold
-	guideBtn.TextSize = 13
-	guideBtn.ZIndex = 45
-	guideBtn.Parent = infoRow
-	addCorner(guideBtn, 8)
-	addStroke(guideBtn, Color3.fromRGB(64, 108, 130), 1.2)
+		local guideBtn = Instance.new("TextButton")
+		guideBtn.Size = UDim2.new(0.48, 0, 1, 0)
+		guideBtn.Position = UDim2.new(0, 0, 0, 0)
+		guideBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
+		guideBtn.Text = "Cara Bermain"
+		guideBtn.TextColor3 = COLOR_ICE_WHITE
+		guideBtn.Font = Enum.Font.Merriweather
+		guideBtn.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		guideBtn.TextSize = 13
+		guideBtn.ZIndex = 45
+		guideBtn.Parent = infoRow
+		addCorner(guideBtn, 6)
 
-	local controlsBtn = Instance.new("TextButton")
-	controlsBtn.Size = UDim2.new(0.48, 0, 1, 0)
-	controlsBtn.Position = UDim2.new(0.52, 0, 0, 0)
-	controlsBtn.BackgroundColor3 = Color3.fromRGB(16, 46, 62)
-	controlsBtn.Text = "⌨  KONTROL"
-	controlsBtn.TextColor3 = COLOR_ICE_WHITE
-	controlsBtn.Font = Enum.Font.GothamBold
-	controlsBtn.TextSize = 13
-	controlsBtn.ZIndex = 45
-	controlsBtn.Parent = infoRow
-	addCorner(controlsBtn, 8)
-	addStroke(controlsBtn, Color3.fromRGB(64, 108, 130), 1.2)
+		local controlsBtn = Instance.new("TextButton")
+		controlsBtn.Size = UDim2.new(0.48, 0, 1, 0)
+		controlsBtn.Position = UDim2.new(0.52, 0, 0, 0)
+		controlsBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
+		controlsBtn.Text = "Kontrol"
+		controlsBtn.TextColor3 = COLOR_ICE_WHITE
+		controlsBtn.Font = Enum.Font.Merriweather
+		controlsBtn.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		controlsBtn.TextSize = 13
+		controlsBtn.ZIndex = 45
+		controlsBtn.Parent = infoRow
+		addCorner(controlsBtn, 6)
 
-	local footerHint = Instance.new("TextLabel")
-	footerHint.Size = UDim2.new(1, -56, 0, 26)
-	footerHint.Position = UDim2.new(0, 28, 1, -36)
-	footerHint.BackgroundTransparency = 1
-	footerHint.Text = "Shift 1–5  ·  Investigasi Akhir Gedung A / B  ·  Gunakan Headset"
-	footerHint.TextColor3 = Color3.fromRGB(132, 162, 178)
-	footerHint.Font = Enum.Font.Gotham
-	footerHint.TextSize = 11
-	footerHint.TextXAlignment = Enum.TextXAlignment.Left
-	footerHint.ZIndex = 43
-	footerHint.Parent = lobbyCard
+		local lobbyOptBtn = Instance.new("TextButton")
+		lobbyOptBtn.Name = "LobbyOptionsBtn"
+		lobbyOptBtn.LayoutOrder = 4
+		lobbyOptBtn.Size = UDim2.new(1, 0, 0, 38)
+		lobbyOptBtn.BackgroundColor3 = COLOR_PANEL_DARK
+		lobbyOptBtn.Text = "Pengaturan Volume Lagu"
+		lobbyOptBtn.TextColor3 = COLOR_ICE_WHITE
+		lobbyOptBtn.Font = Enum.Font.Merriweather
+		lobbyOptBtn.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		lobbyOptBtn.TextSize = 13
+		lobbyOptBtn.ZIndex = 44
+		lobbyOptBtn.Parent = btnStack
+		addCorner(lobbyOptBtn, 6)
 
-	-- Kartu Info Samping (Cara Bermain / Kontrol)
-	local infoCard = Instance.new("Frame")
-	infoCard.Name = "LobbyInfoCard"
-	infoCard.AnchorPoint = Vector2.new(0, 0.5)
-	infoCard.Position = UDim2.new(0, 548, 0.5, 0)
-	infoCard.Size = UDim2.new(0, 420, 0, 400)
-	infoCard.BackgroundColor3 = Color3.fromRGB(8, 24, 34)
-	infoCard.BackgroundTransparency = 0.08
-	infoCard.BorderSizePixel = 0
-	infoCard.Visible = false
-	infoCard.ZIndex = 42
-	infoCard.Parent = lobbyOverlay
-	addCorner(infoCard, 14)
-	addStroke(infoCard, COLOR_ALERT_AMBER, 1.4)
-	lobbyInfoCard = infoCard
+		local footerHint = Instance.new("TextLabel")
+		footerHint.Size = UDim2.new(1, -56, 0, 22)
+		footerHint.Position = UDim2.new(0, 28, 1, -34)
+		footerHint.BackgroundTransparency = 1
+		footerHint.Text = "Shift 1–5  |  Multiplayer 1–4 Pemain  |  Coins Tersimpan Otomatis"
+		footerHint.TextColor3 = Color3.fromRGB(168, 194, 204)
+		footerHint.Font = Enum.Font.Merriweather
+		footerHint.TextSize = 11
+		footerHint.TextXAlignment = Enum.TextXAlignment.Left
+		footerHint.ZIndex = 43
+		footerHint.Parent = lobbyCard
 
-	local infoTitle = Instance.new("TextLabel")
-	infoTitle.Size = UDim2.new(1, -68, 0, 32)
-	infoTitle.Position = UDim2.new(0, 24, 0, 20)
-	infoTitle.BackgroundTransparency = 1
-	infoTitle.Text = "CARA BERMAIN"
-	infoTitle.TextColor3 = COLOR_ALERT_AMBER
-	infoTitle.Font = Enum.Font.GothamBlack
-	infoTitle.TextSize = 18
-	infoTitle.TextXAlignment = Enum.TextXAlignment.Left
-	infoTitle.ZIndex = 43
-	infoTitle.Parent = infoCard
-	lobbyInfoTitle = infoTitle
+		-- Kartu Info Samping (Cara Bermain / Kontrol)
+		local infoCard = Instance.new("Frame")
+		infoCard.Name = "LobbyInfoCard"
+		infoCard.AnchorPoint = Vector2.new(0, 0.5)
+		infoCard.Position = UDim2.new(0, 548, 0.5, 0)
+		infoCard.Size = UDim2.new(0, 440, 0, 430)
+		infoCard.BackgroundColor3 = COLOR_PANEL_TEAL
+		infoCard.BackgroundTransparency = 0
+		infoCard.BorderSizePixel = 0
+		infoCard.Visible = false
+		infoCard.ZIndex = 42
+		infoCard.Parent = lobbyOverlay
+		addOrnamentalBorder(infoCard, 43)
+		extraUi.lobbyInfoCard = infoCard
 
-	local closeInfoBtn = Instance.new("TextButton")
-	closeInfoBtn.Size = UDim2.new(0, 30, 0, 30)
-	closeInfoBtn.Position = UDim2.new(1, -46, 0, 18)
-	closeInfoBtn.BackgroundColor3 = Color3.fromRGB(24, 56, 74)
-	closeInfoBtn.Text = "X"
-	closeInfoBtn.TextColor3 = COLOR_ICE_WHITE
-	closeInfoBtn.Font = Enum.Font.GothamBold
-	closeInfoBtn.TextSize = 14
-	closeInfoBtn.ZIndex = 44
-	closeInfoBtn.Parent = infoCard
-	addCorner(closeInfoBtn, 6)
+		local infoTitle = Instance.new("TextLabel")
+		infoTitle.Size = UDim2.new(1, -68, 0, 30)
+		infoTitle.Position = UDim2.new(0, 24, 0, 20)
+		infoTitle.BackgroundTransparency = 1
+		infoTitle.Text = "Cara Bermain"
+		infoTitle.TextColor3 = COLOR_ICE_WHITE
+		infoTitle.Font = Enum.Font.Merriweather
+		infoTitle.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		infoTitle.TextSize = 18
+		infoTitle.TextXAlignment = Enum.TextXAlignment.Left
+		infoTitle.ZIndex = 43
+		infoTitle.Parent = infoCard
+		extraUi.lobbyInfoTitle = infoTitle
 
-	local infoBody = Instance.new("TextLabel")
-	infoBody.Size = UDim2.new(1, -48, 1, -76)
-	infoBody.Position = UDim2.new(0, 24, 0, 60)
-	infoBody.BackgroundTransparency = 1
-	infoBody.Text = ""
-	infoBody.TextColor3 = Color3.fromRGB(218, 232, 240)
-	infoBody.Font = Enum.Font.Gotham
-	infoBody.TextSize = 14
-	infoBody.TextWrapped = true
-	infoBody.TextXAlignment = Enum.TextXAlignment.Left
-	infoBody.TextYAlignment = Enum.TextYAlignment.Top
-	infoBody.ZIndex = 43
-	infoBody.Parent = infoCard
-	lobbyInfoBody = infoBody
+		local closeInfoBtn = Instance.new("TextButton")
+		closeInfoBtn.Size = UDim2.new(0, 28, 0, 28)
+		closeInfoBtn.Position = UDim2.new(1, -46, 0, 20)
+		closeInfoBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
+		closeInfoBtn.Text = "X"
+		closeInfoBtn.TextColor3 = COLOR_ICE_WHITE
+		closeInfoBtn.Font = Enum.Font.Merriweather
+		closeInfoBtn.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		closeInfoBtn.TextSize = 14
+		closeInfoBtn.ZIndex = 44
+		closeInfoBtn.Parent = infoCard
+		addCorner(closeInfoBtn, 4)
 
-	local function toggleLobbyInfo(mode: string)
-		if lobbyInfoMode == mode and infoCard.Visible then
+		local infoBody = Instance.new("TextLabel")
+		infoBody.Size = UDim2.new(1, -48, 1, -76)
+		infoBody.Position = UDim2.new(0, 24, 0, 58)
+		infoBody.BackgroundTransparency = 1
+		infoBody.Text = ""
+		infoBody.TextColor3 = Color3.fromRGB(228, 240, 244)
+		infoBody.Font = Enum.Font.Merriweather
+		infoBody.TextSize = 13
+		infoBody.TextWrapped = true
+		infoBody.TextXAlignment = Enum.TextXAlignment.Left
+		infoBody.TextYAlignment = Enum.TextYAlignment.Top
+		infoBody.ZIndex = 43
+		infoBody.Parent = infoCard
+		extraUi.lobbyInfoBody = infoBody
+
+		local function toggleLobbyInfo(mode: string)
+			if extraState.lobbyInfoMode == mode and infoCard.Visible then
+				infoCard.Visible = false
+				extraState.lobbyInfoMode = ""
+				return
+			end
+			extraState.lobbyInfoMode = mode
+			infoCard.Visible = true
+			if mode == "Guide" then
+				infoTitle.Text = "Cara Bermain"
+				infoBody.Text = "1. Buka Gerbang Utama ITK [Tahan E] untuk memulai shift malam (bisa 1–4 pemain).\n\n"
+					.. "2. Periksa pengunjung di Loket: cek KTM/KTP, Laptop Data, Interkom Asrama (bisa ketik 3 angka dari keyboard), & CCTV.\n\n"
+					.. "3. Setiap pemain mengurus Sanity & Coins masing-masing (Coins tersimpan permanen!). Dispenser Air Putih berbagi cooldown 60 detik.\n\n"
+					.. "4. Jika rekan diserang Anomali Agresif saat shift, ia sekarat — datangi badannya [E] dengan Kopi Hitam (atau beli Kopi Robux) untuk menghidupkannya.\n\n"
+					.. "5. Di akhir Shift 5, cari 1 Kunci & 3 Bukti sambil menghindari Anomali OwO! Jika tertangkap dan masih ada rekan hidup, kamu akan hidup kembali setelah 30 detik."
+			else
+				infoTitle.Text = "Kontrol Permainan"
+				infoBody.Text = "• [W A S D] & [Shift] — Bergerak & berlari\n\n"
+					.. "• [E] — Interaksi objek & hidupkan teman yang sekarat\n\n"
+					.. "• [0 – 9 / Backspace / Enter] — Ketik & panggil 3 digit nomor saat Interkom terbuka\n\n"
+					.. "• [1 – 6] — Pegang / simpan item dari Hotbar Inventori\n\n"
+					.. "• [Klik Kiri / F] — Gunakan item yang sedang dipegang\n\n"
+					.. "• [Panah Kiri / Kanan] — Ganti kamera CCTV\n\n"
+					.. "• [J] — Buka / tutup Catatan Investigasi Shift 5\n\n"
+					.. "• [Esc / Q] — Tutup panel UI aktif"
+			end
+		end
+
+		guideBtn.MouseButton1Click:Connect(function()
+			AudioController.PlayKeypadBeepSound()
+			toggleLobbyInfo("Guide")
+		end)
+		controlsBtn.MouseButton1Click:Connect(function()
+			AudioController.PlayKeypadBeepSound()
+			toggleLobbyInfo("Controls")
+		end)
+		lobbyOptBtn.MouseButton1Click:Connect(function()
+			AudioController.PlayKeypadBeepSound()
+			extraState.optionsOpen = not extraState.optionsOpen
+			UIController.Refresh()
+		end)
+		closeInfoBtn.MouseButton1Click:Connect(function()
 			infoCard.Visible = false
-			lobbyInfoMode = ""
-			return
-		end
-		lobbyInfoMode = mode
-		infoCard.Visible = true
-		if mode == "Guide" then
-			infoTitle.Text = "📖  CARA BERMAIN"
-			infoBody.Text = "1. Buka Gerbang Utama ITK [Tahan E] untuk memulai shift malam.\n\n"
-				.. "2. Periksa setiap pengunjung di Loket: minta KTM/KTP, tanyakan keperluan, dan cocokkan dengan Laptop Data, Interkom Asrama, serta CCTV.\n\n"
-				.. "3. Tolak pengunjung yang janggal/anomali! Jika listrik padam, segera perbaiki 6 kabel di Gardu Listrik sebelum waktu habis.\n\n"
-				.. "4. Jaga Sanity! Ambil Air Putih gratis di Dispenser (masuk ke inventori -> pegang [1-6] -> klik untuk minum) atau belanja di Warung Malam selesai shift.\n\n"
-				.. "5. Di akhir Shift 5, naik Motor Patroli ke gedung darurat, kumpulkan 1 Kunci & 3 Bukti sambil menghindar dari kejaran Anomali OwO, lalu kabur ke Motor Patroli!"
-		else
-			infoTitle.Text = "⌨  KONTROL PERMAINAN"
-			infoBody.Text = "• [W A S D] — Bergerak & berlari\n\n"
-				.. "• [E] — Interaksi objek (Gerbang, Loket, Laptop, Interkom, CCTV, Dispenser, Gardu, Motor, Bukti)\n\n"
-				.. "• [1 – 6] — Pegang / simpan item dari Hotbar Inventori\n\n"
-				.. "• [Klik Kiri / F] — Gunakan item yang sedang dipegang (Minum Air / Kopi / Teh / Mie / Ayunkan Pentungan)\n\n"
-				.. "• [Panah Kiri / Kanan] — Ganti kamera CCTV\n\n"
-				.. "• [J] — Buka / tutup Jurnal Shift 5\n\n"
-				.. "• [Shift] — Kunci / bebaskan kursor mouse\n\n"
-				.. "• [Esc / Q] — Tutup panel UI aktif"
-		end
+			extraState.lobbyInfoMode = ""
+		end)
+
+		playBtn.MouseButton1Click:Connect(function()
+			AudioController.PlayKeypadBeepSound()
+			infoCard.Visible = false
+			extraState.lobbyInfoMode = ""
+			extraState.optionsOpen = false
+			if sendAction then
+				sendAction(RemoteNames.ACTIONS.START_GAME, {})
+			end
+		end)
+
+		continueBtn.MouseButton1Click:Connect(function()
+			AudioController.PlayKeypadBeepSound()
+			infoCard.Visible = false
+			extraState.lobbyInfoMode = ""
+			extraState.optionsOpen = false
+			if sendAction then
+				sendAction(RemoteNames.ACTIONS.CONTINUE_SHIFT, {})
+			end
+		end)
 	end
 
-	guideBtn.MouseButton1Click:Connect(function()
-		AudioController.PlayKeypadBeepSound()
-		toggleLobbyInfo("Guide")
-	end)
-	controlsBtn.MouseButton1Click:Connect(function()
-		AudioController.PlayKeypadBeepSound()
-		toggleLobbyInfo("Controls")
-	end)
-	closeInfoBtn.MouseButton1Click:Connect(function()
-		infoCard.Visible = false
-		lobbyInfoMode = ""
-	end)
-
-	playBtn.MouseButton1Click:Connect(function()
-		AudioController.PlayKeypadBeepSound()
-		infoCard.Visible = false
-		lobbyInfoMode = ""
-		if sendAction then
-			sendAction(RemoteNames.ACTIONS.START_GAME, {})
+	-- 15. Panel Pengaturan (Volume Lagu + Kembali ke Lobby saat in-game)
+	do
+		local existingOpt = screenGui:FindFirstChild("OptionsPanel")
+		if existingOpt then
+			existingOpt:Destroy()
 		end
-	end)
 
-	continueBtn.MouseButton1Click:Connect(function()
-		AudioController.PlayKeypadBeepSound()
-		infoCard.Visible = false
-		lobbyInfoMode = ""
-		if sendAction then
-			sendAction(RemoteNames.ACTIONS.CONTINUE_SHIFT, {})
-		end
-	end)
+		local optModal = Instance.new("Frame")
+		optModal.Name = "OptionsPanel"
+		optModal.AnchorPoint = Vector2.new(0.5, 0.5)
+		optModal.Position = UDim2.new(0.5, 0, 0.5, 0)
+		optModal.Size = UDim2.new(0, 420, 0, 294)
+		optModal.BackgroundColor3 = COLOR_PANEL_TEAL
+		optModal.BorderSizePixel = 0
+		optModal.Visible = false
+		optModal.ZIndex = 55
+		optModal.Parent = screenGui
+		addOrnamentalBorder(optModal, 56)
+		extraUi.optionsFrame = optModal
+
+		local optTitle = Instance.new("TextLabel")
+		optTitle.Size = UDim2.new(1, -68, 0, 30)
+		optTitle.Position = UDim2.new(0, 24, 0, 20)
+		optTitle.BackgroundTransparency = 1
+		optTitle.Text = "Pengaturan"
+		optTitle.TextColor3 = COLOR_ICE_WHITE
+		optTitle.Font = Enum.Font.Merriweather
+		optTitle.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		optTitle.TextSize = 20
+		optTitle.TextXAlignment = Enum.TextXAlignment.Left
+		optTitle.ZIndex = 57
+		optTitle.Parent = optModal
+
+		local closeOptBtn = Instance.new("TextButton")
+		closeOptBtn.Size = UDim2.new(0, 28, 0, 28)
+		closeOptBtn.Position = UDim2.new(1, -46, 0, 20)
+		closeOptBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
+		closeOptBtn.Text = "X"
+		closeOptBtn.TextColor3 = COLOR_ICE_WHITE
+		closeOptBtn.Font = Enum.Font.Merriweather
+		closeOptBtn.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		closeOptBtn.TextSize = 14
+		closeOptBtn.ZIndex = 58
+		closeOptBtn.Parent = optModal
+		addCorner(closeOptBtn, 4)
+		closeOptBtn.MouseButton1Click:Connect(function()
+			extraState.optionsOpen = false
+			UIController.Refresh()
+		end)
+
+		local optDivider = Instance.new("Frame")
+		optDivider.Size = UDim2.new(1, -48, 0, 1)
+		optDivider.Position = UDim2.new(0, 24, 0, 56)
+		optDivider.BackgroundColor3 = Color3.fromRGB(168, 194, 204)
+		optDivider.BackgroundTransparency = 0.45
+		optDivider.BorderSizePixel = 0
+		optDivider.ZIndex = 56
+		optDivider.Parent = optModal
+
+		local volLabel = Instance.new("TextLabel")
+		volLabel.Size = UDim2.new(1, -48, 0, 22)
+		volLabel.Position = UDim2.new(0, 24, 0, 72)
+		volLabel.BackgroundTransparency = 1
+		volLabel.Text = "Volume Lagu (BGM)"
+		volLabel.TextColor3 = COLOR_ICE_WHITE
+		volLabel.Font = Enum.Font.Merriweather
+		volLabel.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		volLabel.TextSize = 14
+		volLabel.TextXAlignment = Enum.TextXAlignment.Left
+		volLabel.ZIndex = 57
+		volLabel.Parent = optModal
+
+		local volRow = Instance.new("Frame")
+		volRow.Size = UDim2.new(1, -48, 0, 38)
+		volRow.Position = UDim2.new(0, 24, 0, 102)
+		volRow.BackgroundTransparency = 1
+		volRow.ZIndex = 57
+		volRow.Parent = optModal
+
+		local volDownBtn = Instance.new("TextButton")
+		volDownBtn.Size = UDim2.new(0, 44, 1, 0)
+		volDownBtn.Position = UDim2.new(0, 0, 0, 0)
+		volDownBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
+		volDownBtn.Text = "-"
+		volDownBtn.TextColor3 = COLOR_ICE_WHITE
+		volDownBtn.Font = Enum.Font.RobotoMono
+		volDownBtn.FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		volDownBtn.TextSize = 22
+		volDownBtn.ZIndex = 58
+		volDownBtn.Parent = volRow
+		addCorner(volDownBtn, 6)
+
+		local volBarBg = Instance.new("Frame")
+		volBarBg.Size = UDim2.new(1, -104, 1, 0)
+		volBarBg.Position = UDim2.new(0, 52, 0, 0)
+		volBarBg.BackgroundColor3 = COLOR_PANEL_DARK
+		volBarBg.BorderSizePixel = 0
+		volBarBg.ClipsDescendants = true
+		volBarBg.ZIndex = 57
+		volBarBg.Parent = volRow
+		addCorner(volBarBg, 6)
+
+		local volFill = Instance.new("Frame")
+		volFill.Size = UDim2.new(1, 0, 1, 0)
+		volFill.BackgroundColor3 = COLOR_TAB_ACTIVE
+		volFill.BorderSizePixel = 0
+		volFill.ZIndex = 58
+		volFill.Parent = volBarBg
+		extraUi.optionsVolumeFill = volFill
+
+		local volPctLbl = Instance.new("TextLabel")
+		volPctLbl.Size = UDim2.new(1, 0, 1, 0)
+		volPctLbl.BackgroundTransparency = 1
+		volPctLbl.Text = "100%"
+		volPctLbl.TextColor3 = COLOR_ICE_WHITE
+		volPctLbl.Font = Enum.Font.RobotoMono
+		volPctLbl.FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		volPctLbl.TextSize = 15
+		volPctLbl.ZIndex = 59
+		volPctLbl.Parent = volBarBg
+		extraUi.optionsVolumePercentLabel = volPctLbl
+
+		local volUpBtn = Instance.new("TextButton")
+		volUpBtn.Size = UDim2.new(0, 44, 1, 0)
+		volUpBtn.Position = UDim2.new(1, -44, 0, 0)
+		volUpBtn.BackgroundColor3 = COLOR_TAB_INACTIVE
+		volUpBtn.Text = "+"
+		volUpBtn.TextColor3 = COLOR_ICE_WHITE
+		volUpBtn.Font = Enum.Font.RobotoMono
+		volUpBtn.FontFace = Font.new("rbxasset://fonts/families/RobotoMono.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		volUpBtn.TextSize = 22
+		volUpBtn.ZIndex = 58
+		volUpBtn.Parent = volRow
+		addCorner(volUpBtn, 6)
+
+		local lastNonZeroVol = 1.0
+		volDownBtn.MouseButton1Click:Connect(function()
+			AudioController.PlayKeypadBeepSound()
+			local v = AudioController.AdjustMusicVolume(-0.1)
+			if v > 0 then
+				lastNonZeroVol = v
+			end
+			refreshOptionsVolumeUi()
+		end)
+		volUpBtn.MouseButton1Click:Connect(function()
+			AudioController.PlayKeypadBeepSound()
+			local v = AudioController.AdjustMusicVolume(0.1)
+			if v > 0 then
+				lastNonZeroVol = v
+			end
+			refreshOptionsVolumeUi()
+		end)
+
+		local muteBtn = Instance.new("TextButton")
+		muteBtn.Size = UDim2.new(1, -48, 0, 38)
+		muteBtn.Position = UDim2.new(0, 24, 0, 152)
+		muteBtn.BackgroundColor3 = COLOR_PANEL_DARK
+		muteBtn.Text = "Bisukan Lagu"
+		muteBtn.TextColor3 = COLOR_ICE_WHITE
+		muteBtn.Font = Enum.Font.Merriweather
+		muteBtn.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		muteBtn.TextSize = 14
+		muteBtn.ZIndex = 58
+		muteBtn.Parent = optModal
+		addCorner(muteBtn, 6)
+		extraUi.optionsMuteBtn = muteBtn
+
+		muteBtn.MouseButton1Click:Connect(function()
+			AudioController.PlayKeypadBeepSound()
+			if AudioController.GetMusicVolume() > 0 then
+				lastNonZeroVol = AudioController.GetMusicVolume()
+				AudioController.SetMusicVolume(0)
+			else
+				AudioController.SetMusicVolume(if lastNonZeroVol > 0 then lastNonZeroVol else 0.7)
+			end
+			refreshOptionsVolumeUi()
+		end)
+
+		local backToLobbyOptBtn = Instance.new("TextButton")
+		backToLobbyOptBtn.Name = "ReturnLobbyInGameBtn"
+		backToLobbyOptBtn.Size = UDim2.new(1, -48, 0, 42)
+		backToLobbyOptBtn.Position = UDim2.new(0, 24, 1, -66)
+		backToLobbyOptBtn.BackgroundColor3 = COLOR_ICE_WHITE
+		backToLobbyOptBtn.Text = "Kembali ke Lobby"
+		backToLobbyOptBtn.TextColor3 = COLOR_DARK_TEAL
+		backToLobbyOptBtn.Font = Enum.Font.Merriweather
+		backToLobbyOptBtn.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		backToLobbyOptBtn.TextSize = 15
+		backToLobbyOptBtn.ZIndex = 58
+		backToLobbyOptBtn.Parent = optModal
+		addCorner(backToLobbyOptBtn, 6)
+		extraUi.optionsBackLobbyBtn = backToLobbyOptBtn
+
+		backToLobbyOptBtn.MouseButton1Click:Connect(function()
+			AudioController.PlayKeypadBeepSound()
+			AudioController.StopHorrorSounds()
+			AudioController.StopShift5ChaseAudio()
+			extraState.optionsOpen = false
+			UIController.CloseAllPanels()
+			if sendAction then
+				sendAction(RemoteNames.ACTIONS.RETURN_TO_LOBBY, {})
+			end
+		end)
+		refreshOptionsVolumeUi()
+	end
+
+	-- 16–18. Overlay Multiplayer (Party, Sekarat, Respawn Shift 5)
+	do
+		local pPanel = Instance.new("Frame")
+		pPanel.Name = "PartyStatusPanel"
+		pPanel.Position = UDim2.new(0, 18, 0, 16)
+		pPanel.Size = UDim2.new(0, 290, 0, 84)
+		pPanel.BackgroundColor3 = COLOR_PANEL_TEAL
+		pPanel.BorderSizePixel = 0
+		pPanel.Visible = false
+		pPanel.ZIndex = 6
+		pPanel.Parent = hudFrame
+		addOrnamentalBorder(pPanel, 7)
+		extraUi.partyPanel = pPanel
+
+		local pHeader = Instance.new("TextLabel")
+		pHeader.Position = UDim2.new(0, 16, 0, 10)
+		pHeader.Size = UDim2.new(1, -32, 0, 18)
+		pHeader.BackgroundTransparency = 1
+		pHeader.Text = "Tim Satpam"
+		pHeader.TextColor3 = COLOR_ICE_WHITE
+		pHeader.Font = Enum.Font.Merriweather
+		pHeader.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		pHeader.TextSize = 13
+		pHeader.TextXAlignment = Enum.TextXAlignment.Left
+		pHeader.ZIndex = 8
+		pHeader.Parent = pPanel
+
+		local pList = Instance.new("TextLabel")
+		pList.Position = UDim2.new(0, 16, 0, 30)
+		pList.Size = UDim2.new(1, -32, 1, -38)
+		pList.BackgroundTransparency = 1
+		pList.Text = ""
+		pList.TextColor3 = Color3.fromRGB(220, 236, 242)
+		pList.Font = Enum.Font.RobotoMono
+		pList.TextSize = 12
+		pList.TextXAlignment = Enum.TextXAlignment.Left
+		pList.TextYAlignment = Enum.TextYAlignment.Top
+		pList.TextWrapped = false
+		pList.ZIndex = 8
+		pList.Parent = pPanel
+		extraUi.partyListLabel = pList
+
+		local dOverlay = Instance.new("Frame")
+		dOverlay.Name = "DownedOverlay"
+		dOverlay.AnchorPoint = Vector2.new(0.5, 0.5)
+		dOverlay.Position = UDim2.new(0.5, 0, 0.72, 0)
+		dOverlay.Size = UDim2.new(0, 460, 0, 146)
+		dOverlay.BackgroundColor3 = COLOR_PANEL_TEAL
+		dOverlay.BorderSizePixel = 0
+		dOverlay.Visible = false
+		dOverlay.ZIndex = 18
+		dOverlay.Parent = screenGui
+		addOrnamentalBorder(dOverlay, 19)
+		extraUi.downedOverlayFrame = dOverlay
+
+		local dTitle = Instance.new("TextLabel")
+		dTitle.Position = UDim2.new(0, 22, 0, 18)
+		dTitle.Size = UDim2.new(1, -44, 0, 28)
+		dTitle.BackgroundTransparency = 1
+		dTitle.Text = "KAMU SEKARAT"
+		dTitle.TextColor3 = Color3.fromRGB(255, 96, 96)
+		dTitle.Font = Enum.Font.Merriweather
+		dTitle.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		dTitle.TextSize = 22
+		dTitle.TextXAlignment = Enum.TextXAlignment.Center
+		dTitle.ZIndex = 20
+		dTitle.Parent = dOverlay
+
+		local dSub = Instance.new("TextLabel")
+		dSub.Position = UDim2.new(0, 24, 0, 52)
+		dSub.Size = UDim2.new(1, -48, 0, 76)
+		dSub.BackgroundTransparency = 1
+		dSub.Text = "Kamu diserang Anomali Agresif dan tidak bisa bangkit sendiri.\nTunggu rekan tim mendatangimu dan memberikan Kopi Hitam untuk menghidupkanmu kembali."
+		dSub.TextColor3 = COLOR_ICE_WHITE
+		dSub.Font = Enum.Font.Merriweather
+		dSub.TextSize = 13
+		dSub.TextWrapped = true
+		dSub.TextXAlignment = Enum.TextXAlignment.Center
+		dSub.TextYAlignment = Enum.TextYAlignment.Top
+		dSub.ZIndex = 20
+		dSub.Parent = dOverlay
+		extraUi.downedOverlaySubLabel = dSub
+
+		local rOverlay = Instance.new("Frame")
+		rOverlay.Name = "Shift5RespawnOverlay"
+		rOverlay.AnchorPoint = Vector2.new(0.5, 0.5)
+		rOverlay.Position = UDim2.new(0.5, 0, 0.5, 0)
+		rOverlay.Size = UDim2.new(0, 440, 0, 148)
+		rOverlay.BackgroundColor3 = COLOR_PANEL_TEAL
+		rOverlay.BorderSizePixel = 0
+		rOverlay.Visible = false
+		rOverlay.ZIndex = 28
+		rOverlay.Parent = screenGui
+		addOrnamentalBorder(rOverlay, 29)
+		extraUi.shift5RespawnFrame = rOverlay
+
+		local rTitle = Instance.new("TextLabel")
+		rTitle.Position = UDim2.new(0, 22, 0, 20)
+		rTitle.Size = UDim2.new(1, -44, 0, 28)
+		rTitle.BackgroundTransparency = 1
+		rTitle.Text = "TERTANGKAP ANOMALI OwO"
+		rTitle.TextColor3 = Color3.fromRGB(251, 176, 59)
+		rTitle.Font = Enum.Font.Merriweather
+		rTitle.FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		rTitle.TextSize = 20
+		rTitle.TextXAlignment = Enum.TextXAlignment.Center
+		rTitle.ZIndex = 30
+		rTitle.Parent = rOverlay
+
+		local rTimer = Instance.new("TextLabel")
+		rTimer.Position = UDim2.new(0, 24, 0, 58)
+		rTimer.Size = UDim2.new(1, -48, 0, 68)
+		rTimer.BackgroundTransparency = 1
+		rTimer.Text = "Hidup kembali dalam 30 detik"
+		rTimer.TextColor3 = COLOR_ICE_WHITE
+		rTimer.Font = Enum.Font.Merriweather
+		rTimer.TextSize = 15
+		rTimer.TextWrapped = true
+		rTimer.TextXAlignment = Enum.TextXAlignment.Center
+		rTimer.TextYAlignment = Enum.TextYAlignment.Center
+		rTimer.ZIndex = 30
+		rTimer.Parent = rOverlay
+		extraUi.shift5RespawnTimerLabel = rTimer
+	end
 
 	-- Sembunyikan HUD sampai StateSync tiba (mulai langsung dengan tampilan Lobby & Kamera Lobby!)
 	hudFrame.Visible = false
 	CameraController.StartLobbyCamera()
 
-	-- Ticker 1 detik untuk hitung mundur cooldown item di Hotbar
+	-- Ticker 1 detik untuk hitung mundur cooldown item di Hotbar & Respawn Shift 5
 	task.spawn(function()
 		while screenGui and screenGui.Parent do
 			task.wait(1.0)
+			local needsRefresh = false
+			if extraState.shift5RespawnEndsAt > os.clock() then
+				needsRefresh = true
+			elseif extraState.shift5RespawnEndsAt > 0 then
+				extraState.shift5RespawnEndsAt = 0
+				needsRefresh = true
+			end
 			local st = latestState
 			local invShop = if st then st.inventoryShop else nil
-			if hotbarContainer and hotbarContainer.Visible and invShop then
-				local hasActiveCd = false
+			if not needsRefresh and hotbarContainer and hotbarContainer.Visible and invShop then
 				for _, s in ipairs(invShop.hotbarSlots or {}) do
 					if (s.cooldownRemaining or 0) > 0 then
-						hasActiveCd = true
+						needsRefresh = true
 						break
 					end
 				end
-				if hasActiveCd then
-					UIController.Refresh()
-				end
+			end
+			if needsRefresh then
+				UIController.Refresh()
 			end
 		end
 	end)

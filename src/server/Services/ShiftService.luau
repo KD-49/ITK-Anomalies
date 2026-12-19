@@ -1,10 +1,11 @@
 --!strict
 -- ShiftService.luau
--- Service Server utama yang mengoordinasikan siklus hidup shift (Shift Lifecycle):
--- 1. Mengatur fase shift: WaitingForGate -> Active -> Result / GameOver.
--- 2. Menghitung jam kerja malam (22:00 - 06:00), akurasi, peringkat (S/A/B/C/D), bonus peringkat, dan gaji coins.
--- 3. Mengoordinasikan Telepon Asrama (keypad landline phone), Toko Warung Malam (hanya buka selesai shift),
---    Hotbar Inventory, Ceklis Catatan Shift, serta Timer Mati Lampu (Jumpscare jika waktu habis).
+-- Service Server utama yang mengoordinasikan siklus hidup shift (Multiplayer hingga 4 pemain):
+-- 1. Mengatur fase shift: Lobby -> WaitingForGate -> Active -> Result / GameOver.
+-- 2. StateSync per-pemain (Sanity masing-masing, Coins tersimpan permanen via DataStore, Inventori masing-masing).
+-- 3. Sistem Sekarat (Downed) & Revive dengan Kopi (atau beli Kopi pakai Robux) saat terserang Anomali Agresif di mode Shift.
+-- 4. Anomali Agresif hanya menyerang SATU pemain lalu menghilang; jika semua pemain sekarat -> Game Over!
+-- 5. Koordinasi Shift 5 Investigasi (Anomali OwO pintar + cooldown respawn 30 detik jika masih ada teman hidup).
 
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
@@ -39,6 +40,10 @@ local isTransitioning = false
 local shiftSessionId = 0
 local lastPhoneResponse = "Ketik 3 digit nomor telepon kamar asrama (lihat di Tab 1 Laptop) lalu tekan [📞 Panggil]."
 
+-- Status Sekarat (Downed) per-pemain pada mode Shift
+local downedPlayers: { [Player]: boolean } = {}
+local downedAttachments: { [Player]: { Instance } } = {}
+
 local function getPhase(): ShiftPhase
 	return phase
 end
@@ -69,6 +74,94 @@ local stats = {
 local shiftReport: { [string]: any }? = nil
 local gameOverData: { [string]: any }? = nil
 
+local function firePanelToPlayer(player: Player, panelName: string, payload: any?)
+	if openPanelEvent then
+		openPanelEvent:FireClient(player, panelName, payload)
+	end
+end
+
+local function isPlayerDowned(player: Player): boolean
+	return downedPlayers[player] == true
+end
+
+local function isPlayerAliveInShift(player: Player): boolean
+	if not player or not player.Parent then
+		return false
+	end
+	return not isPlayerDowned(player)
+end
+
+local function countAlivePlayersInShift(): number
+	local alive = 0
+	for _, p in ipairs(Players:GetPlayers()) do
+		if isPlayerAliveInShift(p) then
+			alive += 1
+		end
+	end
+	return alive
+end
+
+local function clearDownedVisualsForPlayer(player: Player)
+	local list = downedAttachments[player]
+	downedAttachments[player] = nil
+	if list then
+		for _, inst in ipairs(list) do
+			if inst and inst.Parent then
+				inst:Destroy()
+			end
+		end
+	end
+end
+
+local function applyDownedCharacterPose(player: Player, downed: boolean)
+	local char = player.Character
+	if not char then
+		return
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if hum then
+		if downed then
+			hum.WalkSpeed = 0
+			hum.JumpPower = 0
+			hum.PlatformStand = true
+			hum.Sit = false
+		else
+			local locked = (phase == "Lobby" or phase == "GameOver")
+			hum.PlatformStand = false
+			hum.Sit = false
+			hum.WalkSpeed = if locked then 0 else GameConfig.SHIFT5_OWO.PLAYER_WALK_SPEED
+			hum.JumpPower = if locked then 0 else 50
+		end
+	end
+	if hrp and hrp:IsA("BasePart") then
+		if downed then
+			-- Rebahkan sedikit agar terlihat jelas sedang sekarat & tetap diam di tempat
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.CFrame = CFrame.new(hrp.Position) * CFrame.Angles(math.rad(-75), 0, 0)
+			hrp.Anchored = true
+		else
+			hrp.Anchored = false
+			local uprightPos = hrp.Position + Vector3.new(0, 2.2, 0)
+			hrp.CFrame = CFrame.new(uprightPos)
+			hrp.AssemblyLinearVelocity = Vector3.zero
+		end
+	end
+end
+
+local function clearAllDownedPlayers()
+	for _, p in ipairs(Players:GetPlayers()) do
+		local wasDowned = downedPlayers[p] == true
+		downedPlayers[p] = nil
+		clearDownedVisualsForPlayer(p)
+		if wasDowned then
+			applyDownedCharacterPose(p, false)
+		end
+	end
+	table.clear(downedPlayers)
+	table.clear(downedAttachments)
+end
+
 local function getClockString(): string
 	local progress = math.clamp(stats.processed / math.max(1, stats.totalVisitors), 0, 1)
 	local totalHours = 8 * progress
@@ -77,29 +170,72 @@ local function getClockString(): string
 	return string.format("%02d:%02d", hour, min)
 end
 
-function ShiftService.BroadcastState()
-	local payload = {
-		phase = phase,
-		shiftNumber = shiftNumber,
-		highestShiftRecord = highestShiftRecord,
-		clockText = getClockString(),
-		visitorIndex = VisitorService.GetCurrentVisitorIndex(),
-		totalVisitors = stats.totalVisitors,
-		currentVisitor = VisitorService.GetClientVisitorData(),
-		shiftReport = shiftReport,
-		gameOverData = gameOverData,
-		sanity = SanityService.GetSanity(),
-		isBlackout = AnomalyService.IsBlackout(),
-		blackoutRemainingSeconds = AnomalyService.GetBlackoutRemainingSeconds(),
-		isCctvGlitched = AnomalyService.IsCctvGlitched(),
-		lastPhoneResponse = lastPhoneResponse,
-		campusData = VisitorService.GetShiftCampusData(),
-		inventoryShop = InventoryShopService.GetClientState(),
-		investigation = InvestigationService.GetProgressSummary(),
-	}
+local function buildPartyMembersSummary(): { { [string]: any } }
+	local list: { { [string]: any } } = {}
+	for _, p in ipairs(Players:GetPlayers()) do
+		local shift5RespawnRem = Shift5InvestigationService.GetPlayerRespawnRemaining(p)
+		table.insert(list, {
+			userId = p.UserId,
+			name = p.DisplayName,
+			sanity = math.floor(SanityService.GetSanity(p)),
+			isDowned = isPlayerDowned(p),
+			isDeadShift5 = shift5RespawnRem > 0,
+			shift5RespawnRemaining = shift5RespawnRem,
+		})
+	end
+	return list
+end
 
-	if stateSyncEvent then
-		stateSyncEvent:FireAllClients(payload)
+function ShiftService.BroadcastState()
+	local ev = stateSyncEvent
+	if not ev then
+		return
+	end
+
+	local clockStr = getClockString()
+	local visIdx = VisitorService.GetCurrentVisitorIndex()
+	local curVis = VisitorService.GetClientVisitorData()
+	local isBlackoutNow = AnomalyService.IsBlackout()
+	local blackoutRem = AnomalyService.GetBlackoutRemainingSeconds()
+	local isCctvGlitch = AnomalyService.IsCctvGlitched()
+	local campusData = VisitorService.GetShiftCampusData()
+	local invgSummary = InvestigationService.GetProgressSummary()
+	local partySummary = buildPartyMembersSummary()
+	local allPlayers = Players:GetPlayers()
+	local playerCount = #allPlayers
+
+	for _, player in ipairs(allPlayers) do
+		local personalizedReport: { [string]: any }? = nil
+		if shiftReport then
+			personalizedReport = table.clone(shiftReport)
+			personalizedReport.totalCoinsNow = InventoryShopService.GetCoins(player)
+		end
+
+		local payload = {
+			phase = phase,
+			shiftNumber = shiftNumber,
+			highestShiftRecord = highestShiftRecord,
+			clockText = clockStr,
+			visitorIndex = visIdx,
+			visitorsProcessed = stats.processed,
+			totalVisitors = stats.totalVisitors,
+			currentVisitor = curVis,
+			shiftReport = personalizedReport,
+			gameOverData = gameOverData,
+			sanity = SanityService.GetSanity(player),
+			isDowned = isPlayerDowned(player),
+			isBlackout = isBlackoutNow,
+			blackoutRemainingSeconds = blackoutRem,
+			isCctvGlitched = isCctvGlitch,
+			lastPhoneResponse = lastPhoneResponse,
+			campusData = campusData,
+			inventoryShop = InventoryShopService.GetClientState(player),
+			investigation = invgSummary,
+			partyMembers = partySummary,
+			playerCount = playerCount,
+			maxPlayers = GameConfig.MULTIPLAYER.MAX_PLAYERS,
+		}
+		ev:FireClient(player, payload)
 	end
 end
 
@@ -122,7 +258,7 @@ local function createWiringSessionForPlayer(player: Player): WiringSession
 	return session
 end
 
-local function triggerSanityDepletedGameOver()
+local function triggerFullGameOver(payload: { [string]: any })
 	if phase == "GameOver" then
 		return
 	end
@@ -130,48 +266,226 @@ local function triggerSanityDepletedGameOver()
 	shiftSessionId += 1
 	isTransitioning = false
 	wiringSession = nil
+	clearAllDownedPlayers()
 	AnomalyService.ResetForShift(stats.totalVisitors)
 	Shift5InvestigationService.Reset()
 	VisitorService.CleanupAllVisitors()
-	gameOverData = {
-		shiftNumber = shiftNumber,
-		killerName = "Kegelapan & Halusinasi",
-		anomalyType = "Sanity Depleted (0%)",
-		explanation = "Kondisi mental (Sanity) pemain habis hingga 0% karena tekanan anomali dan kegelapan pos satpam.",
-	}
+	InventoryShopService.RemoveItemFromAllPlayers("Kunci")
+	InventoryShopService.ClearAllEquippedSlots()
+	InventoryShopService.SaveAllPlayersData(false)
+	EnvironmentService.SetPlayersMovementLocked(true)
+	EnvironmentService.TeleportAllPlayersToPosSatpam()
+
+	gameOverData = payload
 	if jumpscareEvent then
 		jumpscareEvent:FireAllClients(gameOverData)
 	end
 	ShiftService.BroadcastState()
 end
 
-local function triggerBlackoutTimeoutGameOver()
-	if phase == "GameOver" then
+local function reviveDownedPlayer(victim: Player, rescuer: Player?, viaRobux: boolean?): boolean
+	if not victim or not victim.Parent or not isPlayerDowned(victim) then
+		return false
+	end
+	downedPlayers[victim] = nil
+	clearDownedVisualsForPlayer(victim)
+	applyDownedCharacterPose(victim, false)
+
+	local restoreVal = GameConfig.MULTIPLAYER.REVIVE_SANITY_RESTORE or 35
+	if SanityService.GetSanity(victim) < restoreVal then
+		SanityService.SetSanity(victim, restoreVal)
+	end
+
+	local rescuerName = if rescuer then rescuer.DisplayName else "Teman"
+	if cutsceneEvent then
+		cutsceneEvent:FireClient(victim, RemoteNames.CUTSCENE.PLAYER_REVIVED, {
+			rescuerName = rescuerName,
+		})
+	end
+
+	if rescuer then
+		InventoryShopService.SetFeedback(
+			string.format(
+				"☕ Kamu berhasil menghidupkan kembali %s%s!",
+				victim.DisplayName,
+				if viaRobux then " menggunakan Kopi (Robux)" else " dengan Kopi Hitam"
+			),
+			rescuer
+		)
+	end
+	InventoryShopService.SetFeedback(
+		string.format("☕ %s memberimu Kopi Hitam! Kamu hidup kembali dengan Sanity %d%%.", rescuerName, math.floor(SanityService.GetSanity(victim))),
+		victim
+	)
+	ShiftService.BroadcastState()
+	return true
+end
+
+local function attachDownedRevivePrompt(victim: Player)
+	clearDownedVisualsForPlayer(victim)
+	local char = victim.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if not (hrp and hrp:IsA("BasePart")) then
 		return
 	end
-	phase = "GameOver"
-	shiftSessionId += 1
-	isTransitioning = false
-	wiringSession = nil
-	AnomalyService.ResetForShift(stats.totalVisitors)
-	Shift5InvestigationService.Reset()
-	VisitorService.CleanupAllVisitors()
-	gameOverData = {
+
+	local bb = Instance.new("BillboardGui")
+	bb.Name = "DownedReviveBillboard"
+	bb.Size = UDim2.new(0, 220, 0, 56)
+	bb.StudsOffset = Vector3.new(0, 3.2, 0)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 85
+	bb.Parent = hrp
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 1, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = victim.DisplayName .. "\n[SEKARAT — BUTUH KOPI]\n▼"
+	lbl.TextColor3 = Color3.fromRGB(255, 110, 110)
+	lbl.TextStrokeTransparency = 0.2
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 13
+	lbl.Parent = bb
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "ReviveDownedPrompt"
+	prompt.ObjectText = victim.DisplayName .. " (Sekarat)"
+	prompt.ActionText = "Hidupkan Kembali (Kopi)"
+	prompt.KeyboardKeyCode = Enum.KeyCode.E
+	prompt.HoldDuration = 0.55
+	prompt.MaxActivationDistance = 9
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = hrp
+
+	downedAttachments[victim] = { bb, prompt }
+
+	prompt.Triggered:Connect(function(rescuer: Player)
+		if rescuer == victim or isPlayerDowned(rescuer) then
+			return
+		end
+		if not isPlayerDowned(victim) then
+			return
+		end
+		if phase ~= "Active" and phase ~= "WaitingForGate" then
+			return
+		end
+
+		if InventoryShopService.HasItem(rescuer, "Kopi") then
+			if InventoryShopService.ConsumeItemById(rescuer, "Kopi") then
+				reviveDownedPlayer(victim, rescuer, false)
+			end
+		else
+			-- Jika tidak punya kopi, munculkan layar untuk membeli kopi pakai Robux!
+			firePanelToPlayer(rescuer, RemoteNames.PANELS.ROBUX_CONFIRM, {
+				itemType = "ReviveCoffee",
+				targetUserId = victim.UserId,
+				itemName = "Kopi Hitam (Hidupkan " .. victim.DisplayName .. ")",
+				icon = "☕",
+				robuxPrice = GameConfig.FACILITY.COFFEE_ROBUX_PRICE,
+				description = string.format(
+					"Kamu tidak memiliki Kopi Hitam. Beli Kopi seharga %d Robux untuk langsung menghidupkan kembali %s yang sekarat!",
+					GameConfig.FACILITY.COFFEE_ROBUX_PRICE,
+					victim.DisplayName
+				),
+			})
+		end
+	end)
+end
+
+local function downPlayerInShift(victim: Player, killerName: string, anomalyType: string, explanation: string): boolean
+	if phase ~= "Active" and phase ~= "WaitingForGate" then
+		return false
+	end
+	if isPlayerDowned(victim) then
+		return false
+	end
+
+	downedPlayers[victim] = true
+	InventoryShopService.SetEquippedSlot(victim, nil)
+	if openPanelEvent then
+		openPanelEvent:FireClient(victim, RemoteNames.PANELS.CLOSE_LOKET)
+	end
+	if wiringSession and wiringSession.player == victim then
+		wiringSession = nil
+	end
+
+	-- Cek apakah seluruh pemain sekarang sudah sekarat/mati
+	if countAlivePlayersInShift() <= 0 then
+		triggerFullGameOver({
+			shiftNumber = shiftNumber,
+			killerName = killerName,
+			anomalyType = anomalyType,
+			explanation = explanation,
+		})
+		return true -- true = memicu Game Over penuh
+	end
+
+	-- Masih ada teman yang hidup! Korban sekarat di tempat & bisa dihidupkan kembali dengan Kopi!
+	applyDownedCharacterPose(victim, true)
+	attachDownedRevivePrompt(victim)
+
+	if cutsceneEvent then
+		cutsceneEvent:FireClient(victim, RemoteNames.CUTSCENE.PLAYER_DOWNED, {
+			killerName = killerName,
+			anomalyType = anomalyType,
+		})
+	end
+
+	InventoryShopService.SetFeedback(
+		string.format(
+			"⚠️ %s sekarat diserang %s! Datangi badannya & tekan [E] dengan Kopi Hitam untuk menghidupkannya kembali!",
+			victim.DisplayName,
+			killerName
+		),
+		nil
+	)
+	ShiftService.BroadcastState()
+	return false
+end
+
+local function handlePlayerSanityDepleted(player: Player)
+	if phase ~= "Active" and phase ~= "WaitingForGate" then
+		return
+	end
+	-- Saat Shift 5 investigasi di dalam gedung, sanity 0% juga menjatuhkan pemain / Game Over jika semua habis
+	if Shift5InvestigationService.IsActive() then
+		-- Jika hanya 1 pemain hidup di Shift 5, langsung Game Over
+		if #Players:GetPlayers() <= 1 then
+			triggerFullGameOver({
+				shiftNumber = shiftNumber,
+				killerName = "Kegelapan & Halusinasi",
+				anomalyType = "Sanity Depleted (0%)",
+				explanation = "Kondisi mental (Sanity) habis hingga 0% karena tekanan anomali dan kegelapan gedung.",
+			})
+		else
+			InventoryShopService.SetFeedback("Sanity kamu mencapai 0%! Segera minum air/teh/kopi atau cari bantuan teman!", player)
+			ShiftService.BroadcastState()
+		end
+		return
+	end
+
+	downPlayerInShift(
+		player,
+		"Kegelapan & Halusinasi",
+		"Sanity Depleted (0%)",
+		"Kondisi mental (Sanity) pemain habis hingga 0% karena tekanan anomali dan kegelapan pos satpam."
+	)
+end
+
+local function triggerBlackoutTimeoutGameOver()
+	triggerFullGameOver({
 		shiftNumber = shiftNumber,
 		killerName = "Anomali Kegelapan Gardu",
 		anomalyType = "Waktu Perbaikan Habis",
-		explanation = "Kamu gagal menyambungkan 6 kabel di Gardu Listrik sebelum hitung mundur habis, sehingga Anomali menyerang di tengah kegelapan!",
-	}
-	if jumpscareEvent then
-		jumpscareEvent:FireAllClients(gameOverData)
-	end
-	ShiftService.BroadcastState()
+		explanation = "Gagal menyambungkan 6 kabel di Gardu Listrik sebelum hitung mundur habis, sehingga Anomali menyerang di tengah kegelapan!",
+	})
 end
 
 local function finishShiftAndCalculateReport(investigationSummary: { [string]: any }?)
 	phase = "Result"
 	isTransitioning = false
 	wiringSession = nil
+	clearAllDownedPlayers()
 	if shiftNumber > highestShiftRecord then
 		highestShiftRecord = shiftNumber
 	end
@@ -194,7 +508,8 @@ local function finishShiftAndCalculateReport(investigationSummary: { [string]: a
 			+ rankBonus
 	)
 
-	InventoryShopService.AddCoins(salary)
+	-- Setiap pemain menerima gaji coin masing-masing & langsung tersimpan permanen!
+	InventoryShopService.AddCoinsToAllPlayers(salary)
 
 	shiftReport = {
 		shiftNumber = shiftNumber,
@@ -210,7 +525,7 @@ local function finishShiftAndCalculateReport(investigationSummary: { [string]: a
 		rank = rank,
 		rankBonus = rankBonus,
 		salary = salary,
-		totalCoinsNow = InventoryShopService.GetCoins(),
+		totalCoinsNow = 0,
 		investigationSummary = investigationSummary,
 	}
 	ShiftService.BroadcastState()
@@ -223,6 +538,8 @@ local function spawnNextVisitorInShift()
 
 	if not VisitorService.HasRemainingVisitors() then
 		if shiftNumber == 5 then
+			-- Hidupkan kembali semua pemain yang sekarat sebelum fase investigasi gedung Shift 5
+			clearAllDownedPlayers()
 			Shift5InvestigationService.StartInvestigationPhase()
 		else
 			finishShiftAndCalculateReport()
@@ -232,6 +549,9 @@ local function spawnNextVisitorInShift()
 
 	VisitorService.SpawnNextVisitor(
 		function(player: Player)
+			if isPlayerDowned(player) then
+				return
+			end
 			if openPanelEvent then
 				openPanelEvent:FireClient(player, RemoteNames.PANELS.LOKET)
 			end
@@ -257,10 +577,13 @@ function ShiftService.EnterLobby()
 	shiftReport = nil
 	gameOverData = nil
 
+	clearAllDownedPlayers()
 	AnomalyService.ResetForShift(stats.totalVisitors)
 	Shift5InvestigationService.Reset()
 	VisitorService.CleanupAllVisitors()
-	InventoryShopService.SetEquippedSlot(nil)
+	InventoryShopService.RemoveItemFromAllPlayers("Kunci")
+	InventoryShopService.ClearAllEquippedSlots()
+	InventoryShopService.SaveAllPlayersData(false)
 
 	EnvironmentService.SetGateTutorialActive(false)
 	EnvironmentService.SetGateOpen(false)
@@ -289,6 +612,8 @@ function ShiftService.StartShift(targetShift: number, options: { isNewGame: bool
 	shiftReport = nil
 	gameOverData = nil
 	lastPhoneResponse = "Ketik 3 digit nomor telepon kamar asrama (lihat di Tab 1 Laptop) lalu tekan [📞 Panggil]."
+
+	clearAllDownedPlayers()
 
 	local visitorsForShift = GameConfig.GetVisitorsForShift(shiftNumber)
 
@@ -321,8 +646,8 @@ function ShiftService.StartShift(targetShift: number, options: { isNewGame: bool
 	ShiftService.BroadcastState()
 end
 
-local function handleGateOpenedByPlayer()
-	if phase ~= "WaitingForGate" then
+local function handleGateOpenedByPlayer(player: Player)
+	if phase ~= "WaitingForGate" or isPlayerDowned(player) then
 		return
 	end
 
@@ -340,7 +665,10 @@ local function handleGateOpenedByPlayer()
 	end)
 end
 
-local function handleDecision(_player: Player, accept: boolean)
+local function handleDecision(player: Player, accept: boolean)
+	if isPlayerDowned(player) then
+		return
+	end
 	local currentVis = VisitorService.GetCurrentVisitor()
 	if phase ~= "Active" or not currentVis or not currentVis.arrivedAtLoket or isTransitioning then
 		return
@@ -356,10 +684,9 @@ local function handleDecision(_player: Player, accept: boolean)
 
 	local prof = activeVis.profile
 	stats.processed += 1
-	SanityService.ApplyDecisionCost()
+	SanityService.ApplyDecisionCost(player)
 
-	if mySessionId ~= shiftSessionId or getPhase() ~= "Active" or SanityService.GetSanity() <= 0 then
-		triggerSanityDepletedGameOver()
+	if mySessionId ~= shiftSessionId or getPhase() ~= "Active" then
 		return
 	end
 
@@ -377,7 +704,7 @@ local function handleDecision(_player: Player, accept: boolean)
 						ShiftService.BroadcastState()
 					end
 				end,
-				triggerSanityDepletedGameOver,
+				handlePlayerSanityDepleted,
 				triggerBlackoutTimeoutGameOver
 			)
 		end)
@@ -395,42 +722,57 @@ local function handleDecision(_player: Player, accept: boolean)
 		else
 			stats.anomalyPassed += 1
 
-			local isLethal = AnomalyService.HandleAcceptedAnomaly(
+			local isAggressiveChase = AnomalyService.HandleAcceptedAnomaly(
 				prof,
 				activeVis.model,
 				shiftNumber,
-				function(cutsceneType: string, cutscenePayload: any)
+				player,
+				isPlayerAliveInShift,
+				function(cutsceneType: string, cutscenePayload: any, onlyTargetPlayer: Player?)
 					if mySessionId ~= shiftSessionId then
 						return
 					end
 					if cutsceneEvent then
-						cutsceneEvent:FireAllClients(cutsceneType, cutscenePayload)
+						if onlyTargetPlayer and onlyTargetPlayer.Parent then
+							cutsceneEvent:FireClient(onlyTargetPlayer, cutsceneType, cutscenePayload)
+						else
+							cutsceneEvent:FireAllClients(cutsceneType, cutscenePayload)
+						end
 					end
 				end,
-				function(killPayload: any)
-					if mySessionId ~= shiftSessionId or getPhase() == "GameOver" then
+				function(victim: Player?, attackPayload: any)
+					-- Anomali agresif selesai menyerang SATU orang korban dan sudah menghilang!
+					if mySessionId ~= shiftSessionId or getPhase() ~= "Active" then
 						return
 					end
-					phase = "GameOver"
-					shiftSessionId += 1
-					isTransitioning = false
-					wiringSession = nil
-					AnomalyService.ResetForShift(stats.totalVisitors)
-					VisitorService.CleanupAllVisitors()
-					gameOverData = killPayload
-					if jumpscareEvent then
-						jumpscareEvent:FireAllClients(gameOverData)
+					local triggeredGameOver = false
+					if victim and victim.Parent then
+						triggeredGameOver = downPlayerInShift(
+							victim,
+							tostring(attackPayload.killerName or prof.displayName),
+							tostring(attackPayload.anomalyType or "Anomali Agresif"),
+							tostring(attackPayload.explanation or prof.explanation)
+						)
+					else
+						triggerFullGameOver(attackPayload)
+						triggeredGameOver = true
 					end
-					ShiftService.BroadcastState()
+
+					-- Jika masih ada teman yang hidup, lanjutkan shift ke pengunjung berikutnya!
+					if not triggeredGameOver and mySessionId == shiftSessionId and getPhase() == "Active" then
+						task.delay(GameConfig.SHIFT.NEXT_VISITOR_DELAY, function()
+							if mySessionId ~= shiftSessionId or getPhase() ~= "Active" then
+								return
+							end
+							isTransitioning = false
+							spawnNextVisitorInShift()
+						end)
+					end
 				end,
 				function()
 					-- Jika pemain berhasil memukul mundur anomali agresif dengan Pentungan, lanjut ke pengunjung berikutnya!
 					if mySessionId ~= shiftSessionId or getPhase() ~= "Active" then
 						isTransitioning = false
-						return
-					end
-					if SanityService.GetSanity() <= 0 then
-						triggerSanityDepletedGameOver()
 						return
 					end
 					task.delay(GameConfig.SHIFT.NEXT_VISITOR_DELAY, function()
@@ -445,18 +787,13 @@ local function handleDecision(_player: Player, accept: boolean)
 					if mySessionId ~= shiftSessionId then
 						return
 					end
-					if SanityService.GetSanity() <= 0 then
-						triggerSanityDepletedGameOver()
-					else
-						ShiftService.BroadcastState()
-					end
+					ShiftService.BroadcastState()
 				end
 			)
-			if isLethal then
+			if isAggressiveChase then
 				return
 			end
-			if mySessionId ~= shiftSessionId or getPhase() ~= "Active" or SanityService.GetSanity() <= 0 then
-				triggerSanityDepletedGameOver()
+			if mySessionId ~= shiftSessionId or getPhase() ~= "Active" then
 				return
 			end
 			if prof.consequenceIfAccepted == "KurirDrain" then
@@ -495,7 +832,7 @@ local function isValidWireIndex(v: any): boolean
 end
 
 local function handleConnectWire(player: Player, payload: { [string]: any })
-	if phase ~= "Active" or not AnomalyService.IsBlackout() then
+	if phase ~= "Active" or not AnomalyService.IsBlackout() or isPlayerDowned(player) then
 		return
 	end
 	local session = wiringSession
@@ -520,7 +857,7 @@ local function handleConnectWire(player: Player, payload: { [string]: any })
 end
 
 local function handlePowerRepaired(player: Player, payload: { [string]: any })
-	if phase ~= "Active" or not AnomalyService.IsBlackout() then
+	if phase ~= "Active" or not AnomalyService.IsBlackout() or isPlayerDowned(player) then
 		return
 	end
 	local session = wiringSession
@@ -540,7 +877,7 @@ local function handlePowerRepaired(player: Player, payload: { [string]: any })
 	end
 
 	wiringSession = nil
-	AnomalyService.RestorePower(function()
+	AnomalyService.RestorePower(player, function()
 		ShiftService.BroadcastState()
 	end)
 end
@@ -565,6 +902,46 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 
 	local payload: { [string]: any } = if type(rawPayload) == "table" then rawPayload else {}
 
+	-- Aksi menu/lobby yang selalu diizinkan (termasuk tombol Kembali ke Lobby saat in-game!)
+	if actionType == RemoteNames.ACTIONS.RETURN_TO_LOBBY then
+		ShiftService.EnterLobby()
+		return
+	elseif actionType == RemoteNames.ACTIONS.START_GAME then
+		if phase == "Lobby" or phase == "GameOver" or phase == "Result" then
+			ShiftService.StartShift(1, { isNewGame = true, isRetry = false })
+		end
+		return
+	elseif actionType == RemoteNames.ACTIONS.CONTINUE_SHIFT then
+		if phase == "Lobby" then
+			ShiftService.StartShift(math.clamp(highestShiftRecord, 1, 5), { isNewGame = false, isRetry = true })
+		end
+		return
+	elseif actionType == RemoteNames.ACTIONS.NEXT_SHIFT then
+		if phase == "Result" then
+			if shiftNumber >= 5 then
+				ShiftService.EnterLobby()
+			else
+				ShiftService.StartShift(shiftNumber + 1, { isNewGame = false, isRetry = false })
+			end
+		end
+		return
+	elseif actionType == RemoteNames.ACTIONS.RETRY_SHIFT then
+		if phase == "GameOver" then
+			ShiftService.StartShift(shiftNumber, { isNewGame = false, isRetry = true })
+		end
+		return
+	elseif actionType == RemoteNames.ACTIONS.RESTART_GAME then
+		if phase == "GameOver" or phase == "Result" then
+			ShiftService.EnterLobby()
+		end
+		return
+	end
+
+	-- Pemain yang sedang Sekarat tidak bisa melakukan aksi gameplay hingga dihidupkan kembali dengan Kopi
+	if isPlayerDowned(player) then
+		return
+	end
+
 	if actionType == RemoteNames.ACTIONS.REQUEST_CARD then
 		if phase == "Active" and VisitorService.MarkCardRequested() then
 			ShiftService.BroadcastState()
@@ -587,32 +964,6 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 			return
 		end
 		handleDecision(player, payload.accept)
-	elseif actionType == RemoteNames.ACTIONS.START_GAME then
-		if phase == "Lobby" or phase == "GameOver" or phase == "Result" then
-			ShiftService.StartShift(1, { isNewGame = true, isRetry = false })
-		end
-	elseif actionType == RemoteNames.ACTIONS.CONTINUE_SHIFT then
-		if phase == "Lobby" then
-			ShiftService.StartShift(math.clamp(highestShiftRecord, 1, 5), { isNewGame = false, isRetry = true })
-		end
-	elseif actionType == RemoteNames.ACTIONS.RETURN_TO_LOBBY then
-		ShiftService.EnterLobby()
-	elseif actionType == RemoteNames.ACTIONS.NEXT_SHIFT then
-		if phase == "Result" then
-			if shiftNumber >= 5 then
-				ShiftService.EnterLobby()
-			else
-				ShiftService.StartShift(shiftNumber + 1, { isNewGame = false, isRetry = false })
-			end
-		end
-	elseif actionType == RemoteNames.ACTIONS.RETRY_SHIFT then
-		if phase == "GameOver" then
-			ShiftService.StartShift(shiftNumber, { isNewGame = false, isRetry = true })
-		end
-	elseif actionType == RemoteNames.ACTIONS.RESTART_GAME then
-		if phase == "GameOver" or phase == "Result" then
-			ShiftService.EnterLobby()
-		end
 	elseif actionType == RemoteNames.ACTIONS.CONNECT_WIRE then
 		handleConnectWire(player, payload)
 	elseif actionType == RemoteNames.ACTIONS.POWER_REPAIRED then
@@ -621,7 +972,6 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 		if (phase == "Active" or phase == "WaitingForGate") and type(payload.roomCode) == "string" and #payload.roomCode <= 16 then
 			local cleanCode = string.gsub(payload.roomCode, "%s+", "")
 			if cleanCode == "505" then
-				-- Easter Egg 505: langsung menuju penghujung Shift 5 (Jurnal Penyelidikan -> naik Motor ke Gedung)
 				shiftSessionId += 1
 				shiftNumber = 5
 				phase = "Active"
@@ -629,6 +979,7 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 				wiringSession = nil
 				shiftReport = nil
 				gameOverData = nil
+				clearAllDownedPlayers()
 				AnomalyService.ResetForShift(GameConfig.GetVisitorsForShift(5))
 				VisitorService.CleanupAllVisitors()
 				EnvironmentService.SetGateTutorialActive(false)
@@ -649,8 +1000,8 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 			end
 		end
 	elseif actionType == RemoteNames.ACTIONS.BUY_ITEM then
-		if phase ~= "GameOver" and type(payload.itemId) == "string" and #payload.itemId <= 24 then
-			InventoryShopService.BuyItem(payload.itemId)
+		if phase ~= "GameOver" and phase ~= "Lobby" and type(payload.itemId) == "string" and #payload.itemId <= 24 then
+			InventoryShopService.BuyItem(player, payload.itemId)
 			ShiftService.BroadcastState()
 		end
 	elseif actionType == RemoteNames.ACTIONS.EQUIP_ITEM then
@@ -660,33 +1011,37 @@ local function onClientAction(player: Player, actionType: string, rawPayload: an
 				local targetSlot = if rawSlot >= 1 and rawSlot <= GameConfig.INVENTORY_MAX_SLOTS
 					then math.floor(rawSlot)
 					else nil
-				InventoryShopService.SetEquippedSlot(targetSlot)
+				InventoryShopService.SetEquippedSlot(player, targetSlot)
 			elseif type(payload.itemId) == "string" then
-				InventoryShopService.SetEquippedByItemId(payload.itemId)
+				InventoryShopService.SetEquippedByItemId(player, payload.itemId)
 			else
-				InventoryShopService.SetEquippedSlot(nil)
+				InventoryShopService.SetEquippedSlot(player, nil)
 			end
 			ShiftService.BroadcastState()
 		end
 	elseif actionType == RemoteNames.ACTIONS.USE_ITEM then
 		if phase == "Active" or phase == "WaitingForGate" then
-			local _, eqId = InventoryShopService.GetEquippedSlot()
-			if eqId == "Pentungan" and phase == "Active" and VisitorService.TryActivePentunganStrike() then
+			local _, eqId = InventoryShopService.GetEquippedSlot(player)
+			if eqId == "Pentungan" and phase == "Active" and VisitorService.TryActivePentunganStrike(player) then
 				ShiftService.BroadcastState()
 			else
-				InventoryShopService.UseEquippedItem()
+				InventoryShopService.UseEquippedItem(player)
 				ShiftService.BroadcastState()
 			end
 		end
 	elseif actionType == RemoteNames.ACTIONS.DRINK_WATER then
 		if phase == "Active" or phase == "WaitingForGate" then
-			InventoryShopService.DrinkWaterFromDispenser()
+			InventoryShopService.DrinkWaterFromDispenser(player)
 			ShiftService.BroadcastState()
 		end
 	elseif actionType == RemoteNames.ACTIONS.BUY_ROBUX_ITEM then
 		if phase ~= "GameOver" and type(payload.itemType) == "string" then
 			if payload.itemType == "CoffeeMachine" then
 				InventoryShopService.InteractCoffeeMachineRobux(player)
+				ShiftService.BroadcastState()
+			elseif payload.itemType == "ReviveCoffee" then
+				local targetUid = tonumber(payload.targetUserId) or 0
+				InventoryShopService.InteractReviveCoffeeRobux(player, targetUid)
 				ShiftService.BroadcastState()
 			elseif payload.itemType == "Pentungan3x" then
 				InventoryShopService.BuyPentunganRobux(player)
@@ -760,60 +1115,51 @@ local function setupRemotes()
 	actionEvent = actEv
 end
 
-local function firePanelToPlayer(player: Player, panelName: string, payload: any?)
-	if openPanelEvent then
-		openPanelEvent:FireClient(player, panelName, payload)
-	end
-end
-
 function ShiftService.Init()
 	setupRemotes()
 	VisitorService.Init()
 	InvestigationService.Init()
-	SanityService.SetOnSanityDepleted(triggerSanityDepletedGameOver)
+
+	SanityService.SetEligibilityFilter(isPlayerAliveInShift)
+	SanityService.SetOnSanityDepleted(handlePlayerSanityDepleted)
+
+	InventoryShopService.SetOnRobuxReviveGranted(function(rescuer: Player, victimUserId: number): boolean
+		local victim = Players:GetPlayerByUserId(victimUserId)
+		if victim and isPlayerDowned(victim) then
+			return reviveDownedPlayer(victim, rescuer, true)
+		end
+		return false
+	end)
+
 	Shift5InvestigationService.Init(
 		cutsceneEvent,
 		ShiftService.BroadcastState,
 		function(_buildingSummary: string, _count: number)
-			-- Pemain berhasil lolos dari pengejaran Anomali OwO di Shift 5 -> Hadiah selesai & kembali ke Lobby!
+			-- Semua pemain berhasil lolos dari pengejaran Anomali OwO di Shift 5 -> Hadiah selesai (coin per pemain tersimpan!) & kembali ke Lobby!
 			highestShiftRecord = math.max(highestShiftRecord, 5)
-			InventoryShopService.AddCoins(GameConfig.SCORING.BASE_SALARY + GameConfig.SCORING.RANK_S_BONUS)
+			local bonus = GameConfig.SCORING.SHIFT5_ESCAPE_BONUS
+				or (GameConfig.SCORING.BASE_SALARY + GameConfig.SCORING.RANK_S_BONUS)
+			InventoryShopService.AddCoinsToAllPlayers(bonus)
 			ShiftService.EnterLobby()
 		end,
 		function(caughtBuilding: string)
-			-- Pemain tertangkap oleh Anomali OwO -> Game Over!
-			if phase == "GameOver" then
-				return
-			end
-			phase = "GameOver"
-			shiftSessionId += 1
-			isTransitioning = false
-			wiringSession = nil
-			AnomalyService.ResetForShift(stats.totalVisitors)
-			VisitorService.CleanupAllVisitors()
-			InventoryShopService.SetEquippedSlot(nil)
-			EnvironmentService.SetPlayersMovementLocked(true)
-			EnvironmentService.TeleportAllPlayersToPosSatpam()
-			gameOverData = {
+			-- Semua pemain tertangkap oleh Anomali OwO -> Game Over (dengan 2 pilihan: Ulangi / Lobby)!
+			triggerFullGameOver({
 				shiftNumber = 5,
 				killerName = "Anomali OwO",
 				anomalyType = "Tertangkap di " .. caughtBuilding,
-				explanation = "Kamu tertangkap oleh Anomali OwO saat mencari barang bukti di " .. caughtBuilding .. "!",
+				explanation = "Seluruh tim tertangkap oleh Anomali OwO saat mencari barang bukti di " .. caughtBuilding .. "!",
 				isOwOCaught = true,
-			}
-			if jumpscareEvent then
-				jumpscareEvent:FireAllClients(gameOverData)
-			end
-			ShiftService.BroadcastState()
+			})
 		end
 	)
-	
+
 	EnvironmentService.Init({
-		onOpenGateStartShift = function(_player: Player)
-			handleGateOpenedByPlayer()
+		onOpenGateStartShift = function(player: Player)
+			handleGateOpenedByPlayer(player)
 		end,
 		onInteractLoket = function(player: Player)
-			if phase ~= "Active" then
+			if phase ~= "Active" or isPlayerDowned(player) then
 				return
 			end
 			local curVis = VisitorService.GetCurrentVisitor()
@@ -822,7 +1168,7 @@ function ShiftService.Init()
 			end
 		end,
 		onInteractLaptopData = function(player: Player)
-			if phase ~= "Active" and phase ~= "WaitingForGate" then
+			if (phase ~= "Active" and phase ~= "WaitingForGate") or isPlayerDowned(player) then
 				return
 			end
 			if phase == "Active" and not AnomalyService.IsBlackout() then
@@ -832,7 +1178,7 @@ function ShiftService.Init()
 			firePanelToPlayer(player, RemoteNames.PANELS.LAPTOP_DATA)
 		end,
 		onInteractPcCctv = function(player: Player)
-			if phase ~= "Active" and phase ~= "WaitingForGate" then
+			if (phase ~= "Active" and phase ~= "WaitingForGate") or isPlayerDowned(player) then
 				return
 			end
 			if phase == "Active" and not AnomalyService.IsBlackout() then
@@ -842,7 +1188,7 @@ function ShiftService.Init()
 			firePanelToPlayer(player, RemoteNames.PANELS.PC_CCTV)
 		end,
 		onInteractPowerPanel = function(player: Player)
-			if phase == "Active" and AnomalyService.IsBlackout() then
+			if phase == "Active" and AnomalyService.IsBlackout() and not isPlayerDowned(player) then
 				local session = createWiringSessionForPlayer(player)
 				firePanelToPlayer(player, RemoteNames.PANELS.WIRING_MINIGAME, {
 					sessionId = session.sessionId,
@@ -851,19 +1197,19 @@ function ShiftService.Init()
 			end
 		end,
 		onInteractPhoneAsrama = function(player: Player)
-			if phase ~= "Active" and phase ~= "WaitingForGate" then
+			if (phase ~= "Active" and phase ~= "WaitingForGate") or isPlayerDowned(player) then
 				return
 			end
 			firePanelToPlayer(player, RemoteNames.PANELS.PHONE_ASRAMA)
 		end,
-		onInteractWaterDispenser = function(_player: Player)
-			if phase == "Active" or phase == "WaitingForGate" then
-				InventoryShopService.DrinkWaterFromDispenser()
+		onInteractWaterDispenser = function(player: Player)
+			if (phase == "Active" or phase == "WaitingForGate") and not isPlayerDowned(player) then
+				InventoryShopService.DrinkWaterFromDispenser(player)
 				ShiftService.BroadcastState()
 			end
 		end,
 		onInteractCoffeeMachineRobux = function(player: Player)
-			if phase == "GameOver" then
+			if phase == "GameOver" or isPlayerDowned(player) then
 				return
 			end
 			firePanelToPlayer(player, RemoteNames.PANELS.ROBUX_CONFIRM, {
@@ -871,11 +1217,11 @@ function ShiftService.Init()
 				itemName = "Kopi Ekspres Pos Satpam (+35% Sanity)",
 				icon = "☕",
 				robuxPrice = GameConfig.FACILITY.COFFEE_ROBUX_PRICE,
-				description = "Menyeduh 1 gelas Kopi Ekspres hangat dari Mesin Kopi Pos untuk memulihkan +35% Sanity secara langsung.",
+				description = "Menyeduh 1 gelas Kopi Ekspres hangat dari Mesin Kopi Pos untuk memulihkan +35% Sanity atau menghidupkan teman yang sekarat.",
 			})
 		end,
 		onInteractPentunganRobux = function(player: Player)
-			if phase == "GameOver" then
+			if phase == "GameOver" or isPlayerDowned(player) then
 				return
 			end
 			firePanelToPlayer(player, RemoteNames.PANELS.ROBUX_CONFIRM, {
@@ -901,7 +1247,7 @@ function ShiftService.Init()
 			end
 		end,
 		onInteractBuildingTrigger = function(player: Player, triggerData)
-			if phase ~= "Active" and phase ~= "WaitingForGate" then
+			if (phase ~= "Active" and phase ~= "WaitingForGate") or isPlayerDowned(player) then
 				return
 			end
 			if InvestigationService.HandleTriggerInteraction(player, triggerData.evidenceId) then
@@ -923,11 +1269,19 @@ function ShiftService.Init()
 	end
 
 	local function onPlayerJoined(player: Player)
+		SanityService.InitPlayer(player)
+		InventoryShopService.LoadPlayerData(player, function()
+			ShiftService.BroadcastState()
+		end)
+
 		player.CharacterAdded:Connect(function()
 			task.delay(0.4, function()
 				InventoryShopService.SyncHeldVisualForPlayer(player)
 				if phase == "Lobby" or phase == "GameOver" then
 					EnvironmentService.SetPlayersMovementLocked(true)
+				elseif isPlayerDowned(player) then
+					applyDownedCharacterPose(player, true)
+					attachDownedRevivePrompt(player)
 				end
 			end)
 		end)
@@ -948,9 +1302,28 @@ function ShiftService.Init()
 
 	Players.PlayerRemoving:Connect(function(player)
 		playerLastActionAt[player] = nil
+		downedPlayers[player] = nil
+		clearDownedVisualsForPlayer(player)
+		SanityService.RemovePlayer(player)
+		InventoryShopService.RemovePlayer(player)
+		Shift5InvestigationService.OnPlayerRemoving(player)
 		if wiringSession and wiringSession.player == player then
 			wiringSession = nil
 		end
+		task.defer(function()
+			if (phase == "Active" or phase == "WaitingForGate") and #Players:GetPlayers() > 0 then
+				if not Shift5InvestigationService.IsActive() and countAlivePlayersInShift() <= 0 then
+					triggerFullGameOver({
+						shiftNumber = shiftNumber,
+						killerName = "Anomali Pos Satpam",
+						anomalyType = "Seluruh Tim Sekarat",
+						explanation = "Tidak ada lagi rekan satpam yang tersisa untuk menghidupkan kembali pemain yang sekarat.",
+					})
+					return
+				end
+			end
+			ShiftService.BroadcastState()
+		end)
 	end)
 
 	ShiftService.EnterLobby()

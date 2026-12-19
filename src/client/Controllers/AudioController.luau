@@ -1,15 +1,17 @@
 --!strict
 -- AudioController.luau
--- Controller Client yang mengelola seluruh efek suara lokal & musik Shift 5:
--- 1. Suara ketikan/percakapan saat pengunjung menjawab dialog di loket
--- 2. Suara tombol keypad & dering telepon asrama
--- 3. Suara konsumsi item & suara Jumpscare
--- 4. Musik pengejaran Shift 5 ("Memory of Me" berulang otomatis) + Soundboard acak berjeda agak lama
--- 5. Audio khusus "Sorry ye" yang HANYA diputar saat pemain tertangkap Anomali OwO!
+-- Controller Client yang mengelola seluruh efek suara lokal & musik Shift 1-5:
+-- 1. Suara ketikan/percakapan, keypad interkom, dering telepon, konsumsi item, dan pentungan (memakai asset lokal terverifikasi).
+-- 2. Suara horor anomali (alert mengejar, terkaman/gigitan, jumpscare) berlapis Reverb/Distortion.
+-- 3. SFX investigasi Shift 5 (ambil kunci, pintu terkunci, buka pintu, ambil bukti).
+-- 4. BGM "Memory of Me" jika asset tersedia/valid, atau otomatis beralih ke Dark Ambient Horror Drone berlapis
+--    yang selalu berbunyi dan mengikuti pengatur volume di menu Pengaturan.
+-- 5. Audio khusus "Sorry ye" (fallback bite horror) saat tertangkap Anomali OwO & "Hey antek-antek asing" (fallback alert).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("Config"):WaitForChild("GameConfig"))
@@ -20,10 +22,14 @@ local activeHorrorSounds: { Sound } = {}
 local lastTypeSoundAt = 0
 
 local shift5ChaseToken = 0
+local bgmGeneration = 0
 local shift5MusicSound: Sound? = nil
+local fallbackBgmLayers: { { sound: Sound, baseVolNormal: number, baseVolChase: number } } = {}
 local shift5ActiveSoundboard: Sound? = nil
 local shift5SoundboardThread: thread? = nil
 local lastSoundboardKey = ""
+local musicVolumeScale: number = 1.0 -- Pengali volume lagu (0.0 - 1.0) dari menu Pengaturan
+local currentBgmIsChase: boolean = false
 
 local function normalizeAssetId(raw: string?): string
 	if type(raw) ~= "string" then
@@ -40,10 +46,10 @@ local function normalizeAssetId(raw: string?): string
 end
 
 local function findStudioSoundByKeywords(keywords: { string }, excludeKeywords: { string }?): Sound?
-	local roots: { Instance } = { SoundService, ReplicatedStorage }
+	local roots: { Instance } = { SoundService, ReplicatedStorage, Workspace }
 	for _, root in ipairs(roots) do
 		for _, desc in ipairs(root:GetDescendants()) do
-			if desc:IsA("Sound") and normalizeAssetId(desc.SoundId) ~= "" and string.sub(desc.Name, 1, 7) ~= "Shift5_" then
+			if desc:IsA("Sound") and normalizeAssetId(desc.SoundId) ~= "" and string.sub(desc.Name, 1, 7) ~= "Shift5_" and string.sub(desc.Name, 1, 4) ~= "OwO_" then
 				local low = string.lower(desc.Name)
 				local excluded = false
 				if excludeKeywords then
@@ -141,7 +147,7 @@ local function collectSoundboardPool(): { SoundboardEntry }
 		end
 	end
 
-	-- 2. Auto-detect dari SoundService / ReplicatedStorage (jika user memasukkan Sound langsung di Studio)
+	-- 2. Auto-detect dari SoundService / ReplicatedStorage / Workspace
 	local sbKeywords = {
 		"jokowi",
 		"antek",
@@ -155,10 +161,10 @@ local function collectSoundboardPool(): { SoundboardEntry }
 		"meme",
 		"owo_sb",
 	}
-	local roots: { Instance } = { SoundService, ReplicatedStorage }
+	local roots: { Instance } = { SoundService, ReplicatedStorage, Workspace }
 	for _, root in ipairs(roots) do
 		for _, desc in ipairs(root:GetDescendants()) do
-			if desc:IsA("Sound") and normalizeAssetId(desc.SoundId) ~= "" and string.sub(desc.Name, 1, 7) ~= "Shift5_" then
+			if desc:IsA("Sound") and normalizeAssetId(desc.SoundId) ~= "" and string.sub(desc.Name, 1, 7) ~= "Shift5_" and string.sub(desc.Name, 1, 4) ~= "OwO_" then
 				local low = string.lower(desc.Name)
 				local parentLow = if desc.Parent then string.lower(desc.Parent.Name) else ""
 				local isExcluded = string.find(low, "sorry", 1, true) ~= nil
@@ -182,6 +188,102 @@ local function collectSoundboardPool(): { SoundboardEntry }
 	end
 
 	return pool
+end
+
+local function stopFallbackBgmLayers()
+	for i = #fallbackBgmLayers, 1, -1 do
+		local entry = fallbackBgmLayers[i]
+		fallbackBgmLayers[i] = nil
+		if entry.sound and entry.sound.Parent then
+			entry.sound:Stop()
+			entry.sound:Destroy()
+		end
+	end
+end
+
+local function getFallbackLayerTargetVol(entry: { sound: Sound, baseVolNormal: number, baseVolChase: number }, isChase: boolean): number
+	local base = if isChase then entry.baseVolChase else entry.baseVolNormal
+	return math.clamp(base * musicVolumeScale, 0, 1.5)
+end
+
+local function applyFallbackBgmVolumes(isChase: boolean, tweenDur: number?)
+	for _, entry in ipairs(fallbackBgmLayers) do
+		if entry.sound and entry.sound.Parent then
+			local targetVol = getFallbackLayerTargetVol(entry, isChase)
+			if tweenDur and tweenDur > 0 then
+				TweenService:Create(
+					entry.sound,
+					TweenInfo.new(tweenDur, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+					{ Volume = targetVol }
+				):Play()
+			else
+				entry.sound.Volume = targetVol
+			end
+			if isChase then
+				if entry.sound.Name == "Shift5_FallbackDrone" then
+					entry.sound.PlaybackSpeed = 0.32
+				elseif entry.sound.Name == "Shift5_FallbackPulse" then
+					entry.sound.PlaybackSpeed = 0.42
+				end
+			else
+				if entry.sound.Name == "Shift5_FallbackDrone" then
+					entry.sound.PlaybackSpeed = 0.22
+				elseif entry.sound.Name == "Shift5_FallbackPulse" then
+					entry.sound.PlaybackSpeed = 0.28
+				end
+			end
+		end
+	end
+end
+
+local function startFallbackAmbientBgm(isChase: boolean)
+	if #fallbackBgmLayers > 0 then
+		applyFallbackBgmVolumes(isChase, 0.45)
+		return
+	end
+
+	-- Layer 1: Dark Ambient Drone (selalu berhasil diputar dari asset lokal Roblox)
+	local drone = Instance.new("Sound")
+	drone.Name = "Shift5_FallbackDrone"
+	drone.SoundId = "rbxasset://sounds/action_falling.ogg"
+	drone.Looped = true
+	drone.PlaybackSpeed = if isChase then 0.32 else 0.22
+
+	local droneEq = Instance.new("EqualizerSoundEffect")
+	droneEq.HighGain = -18
+	droneEq.MidGain = -6
+	droneEq.LowGain = 6
+	droneEq.Parent = drone
+
+	local droneRev = Instance.new("ReverbSoundEffect")
+	droneRev.DecayTime = 3.5
+	droneRev.WetLevel = 0.3
+	droneRev.Parent = drone
+
+	local droneEntry = { sound = drone, baseVolNormal = 0.16, baseVolChase = 0.30 }
+	drone.Volume = getFallbackLayerTargetVol(droneEntry, isChase)
+	drone.Parent = SoundService
+	drone:Play()
+	table.insert(fallbackBgmLayers, droneEntry)
+
+	-- Layer 2: Soft Night Wind / Tense Chase Pulse
+	local pulse = Instance.new("Sound")
+	pulse.Name = "Shift5_FallbackPulse"
+	pulse.SoundId = "rbxasset://sounds/action_swim.mp3"
+	pulse.Looped = true
+	pulse.PlaybackSpeed = if isChase then 0.42 else 0.28
+
+	local pulseEq = Instance.new("EqualizerSoundEffect")
+	pulseEq.HighGain = -14
+	pulseEq.MidGain = -4
+	pulseEq.LowGain = 4
+	pulseEq.Parent = pulse
+
+	local pulseEntry = { sound = pulse, baseVolNormal = 0.08, baseVolChase = 0.22 }
+	pulse.Volume = getFallbackLayerTargetVol(pulseEntry, isChase)
+	pulse.Parent = SoundService
+	pulse:Play()
+	table.insert(fallbackBgmLayers, pulseEntry)
 end
 
 function AudioController.Init()
@@ -215,6 +317,7 @@ end
 
 function AudioController.StopShift5ChaseAudio()
 	shift5ChaseToken += 1
+	bgmGeneration += 1
 	if shift5SoundboardThread then
 		local t = shift5SoundboardThread
 		shift5SoundboardThread = nil
@@ -229,6 +332,7 @@ function AudioController.StopShift5ChaseAudio()
 		end
 		shift5MusicSound = nil
 	end
+	stopFallbackBgmLayers()
 	if shift5ActiveSoundboard then
 		if shift5ActiveSoundboard.Parent then
 			shift5ActiveSoundboard:Stop()
@@ -238,9 +342,36 @@ function AudioController.StopShift5ChaseAudio()
 	end
 end
 
--- Atur backsound "Memory of Me": pelan saat shift biasa (0.16), sedikit lebih jelas saat investigasi/kejaran OwO (0.30)
+local function getEffectiveBgmVolume(isChaseOrShift5: boolean): number
+	local baseVol = if isChaseOrShift5
+		then ((GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.MEMORY_OF_ME_VOLUME) or 0.40)
+		else ((GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.SHIFT_BGM_VOLUME) or 0.24)
+	return math.clamp(baseVol * musicVolumeScale, 0, 1.5)
+end
+
+function AudioController.GetMusicVolume(): number
+	return musicVolumeScale
+end
+
+function AudioController.SetMusicVolume(newScale: number): number
+	musicVolumeScale = math.clamp(math.floor(newScale * 100 + 0.5) / 100, 0, 1)
+	if shift5MusicSound and shift5MusicSound.Parent then
+		shift5MusicSound.Volume = getEffectiveBgmVolume(currentBgmIsChase)
+	end
+	if #fallbackBgmLayers > 0 then
+		applyFallbackBgmVolumes(currentBgmIsChase, nil)
+	end
+	return musicVolumeScale
+end
+
+function AudioController.AdjustMusicVolume(delta: number): number
+	return AudioController.SetMusicVolume(musicVolumeScale + delta)
+end
+
+-- Atur backsound: coba "Memory of Me" dulu, jika tidak tersedia / gagal load otomatis beralih ke Dark Ambient Drone!
 function AudioController.SetShiftBgmActive(active: boolean, isChaseOrShift5: boolean?)
 	if not active then
+		bgmGeneration += 1
 		if shift5MusicSound then
 			if shift5MusicSound.Parent then
 				shift5MusicSound:Stop()
@@ -248,32 +379,41 @@ function AudioController.SetShiftBgmActive(active: boolean, isChaseOrShift5: boo
 			end
 			shift5MusicSound = nil
 		end
+		stopFallbackBgmLayers()
 		return
 	end
 
-	local targetVol = if isChaseOrShift5
-		then ((GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.MEMORY_OF_ME_VOLUME) or 0.30)
-		else ((GameConfig.SHIFT5_AUDIO and GameConfig.SHIFT5_AUDIO.SHIFT_BGM_VOLUME) or 0.16)
+	currentBgmIsChase = (isChaseOrShift5 == true)
+	local targetVol = getEffectiveBgmVolume(currentBgmIsChase)
 
 	if shift5MusicSound and shift5MusicSound.Parent and shift5MusicSound.IsPlaying then
 		if math.abs(shift5MusicSound.Volume - targetVol) > 0.01 then
 			TweenService:Create(
 				shift5MusicSound,
-				TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+				TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 				{ Volume = targetVol }
 			):Play()
 		end
 		return
 	end
 
-	local musicId = resolveMemoryOfMeSoundId()
-	if musicId == "" then
+	if #fallbackBgmLayers > 0 then
+		applyFallbackBgmVolumes(currentBgmIsChase, 0.45)
 		return
 	end
+
+	local musicId = resolveMemoryOfMeSoundId()
+	if musicId == "" then
+		startFallbackAmbientBgm(currentBgmIsChase)
+		return
+	end
+
 	if shift5MusicSound and shift5MusicSound.Parent then
 		shift5MusicSound:Stop()
 		shift5MusicSound:Destroy()
 	end
+	bgmGeneration += 1
+	local myGen = bgmGeneration
 	local myToken = shift5ChaseToken
 	local music = Instance.new("Sound")
 	music.Name = "Shift5_MemoryOfMe"
@@ -290,17 +430,33 @@ function AudioController.SetShiftBgmActive(active: boolean, isChaseOrShift5: boo
 			music:Play()
 		end
 	end)
+
+	-- Watchdog: jika asset ID kustom gagal dimuat dalam 2.5 detik, otomatis ganti ke fallback horror drone
+	task.delay(2.5, function()
+		if myGen ~= bgmGeneration or shift5MusicSound ~= music then
+			return
+		end
+		if not music.Parent or music.TimeLength <= 0 then
+			if music.Parent then
+				music:Stop()
+				music:Destroy()
+			end
+			shift5MusicSound = nil
+			startFallbackAmbientBgm(currentBgmIsChase)
+		end
+	end)
 end
 
--- Mulai backsound "Memory of Me" (dipanggil saat layar gelap naik motor menuju gedung & tetap mengalun saat investigasi/dikejar OwO)
+-- Mulai backsound investigasi/pengejaran Shift 5
 function AudioController.StartShift5MusicOnly()
 	AudioController.SetShiftBgmActive(true, true)
 end
 
--- Diputar saat OwO pertama kali melihat pemain: "Hey antek-antek asing!"
+-- Diputar saat OwO pertama kali melihat pemain: "Hey antek-antek asing!" (fallback horror sting)
 function AudioController.PlayShift5SpottedAudio()
 	local antekId = resolveAntekAsingSoundId()
 	if antekId == "" then
+		AudioController.PlayChaseAlertSound()
 		return
 	end
 	if shift5ActiveSoundboard and shift5ActiveSoundboard.Parent then
@@ -315,6 +471,16 @@ function AudioController.PlayShift5SpottedAudio()
 	snd.Parent = SoundService
 	shift5ActiveSoundboard = snd
 	snd:Play()
+	task.delay(0.6, function()
+		if snd.Parent and snd.TimeLength <= 0 then
+			snd:Stop()
+			snd:Destroy()
+			if shift5ActiveSoundboard == snd then
+				shift5ActiveSoundboard = nil
+			end
+			AudioController.PlayChaseAlertSound()
+		end
+	end)
 	task.delay(6.0, function()
 		if snd and snd.Parent then
 			snd:Destroy()
@@ -326,7 +492,6 @@ function AudioController.PlayShift5SpottedAudio()
 end
 
 function AudioController.StartShift5ChaseAudio()
-	-- Jangan memutus lagu "Memory of Me" jika sudah mulai sejak layar gelap naik motor!
 	if shift5SoundboardThread then
 		local t = shift5SoundboardThread
 		shift5SoundboardThread = nil
@@ -337,10 +502,8 @@ function AudioController.StartShift5ChaseAudio()
 	shift5ChaseToken += 1
 	local myToken = shift5ChaseToken
 
-	-- Pastikan "Memory of Me" berputar terus sebagai backsound investigasi & pengejaran OwO
 	AudioController.StartShift5MusicOnly()
 
-	-- Soundboard kata-kata OwO di sela-sela backsound saat mengejar (TIDAK termasuk "Sorry ye")
 	local owoCfg = GameConfig.SHIFT5_OWO
 	local initMin = if owoCfg then owoCfg.SOUNDBOARD_INITIAL_DELAY_MIN else 8
 	local initMax = if owoCfg then owoCfg.SOUNDBOARD_INITIAL_DELAY_MAX else 14
@@ -391,7 +554,7 @@ function AudioController.StartShift5ChaseAudio()
 	end)
 end
 
--- Diputar KHUSUS saat pemain tertangkap oleh Anomali OwO di Shift 5 ("Sorry ye")
+-- Diputar KHUSUS saat pemain tertangkap oleh Anomali OwO di Shift 5 ("Sorry ye", fallback horror attack)
 function AudioController.PlayShift5OwOCaughtAudio()
 	AudioController.StopShift5ChaseAudio()
 	AudioController.StopHorrorSounds()
@@ -406,18 +569,24 @@ function AudioController.PlayShift5OwOCaughtAudio()
 		snd.Parent = SoundService
 		table.insert(activeHorrorSounds, snd)
 		snd:Play()
+		task.delay(0.6, function()
+			if snd.Parent and snd.TimeLength <= 0 then
+				snd:Stop()
+				snd:Destroy()
+				AudioController.PlayBiteAttackSound()
+			end
+		end)
 		task.delay(6.0, function()
 			if snd and snd.Parent then
 				snd:Destroy()
 			end
 		end)
 	else
-		-- Fallback aman jika ID audio "Sorry ye" belum diisi
 		AudioController.PlayBiteAttackSound()
 	end
 end
 
-local function playOneShot(soundId: string, volume: number, speed: number, durationSec: number, isHorror: boolean?)
+local function playOneShot(soundId: string, volume: number, speed: number, durationSec: number, isHorror: boolean?): Sound
 	local snd = Instance.new("Sound")
 	snd.SoundId = soundId
 	snd.Volume = volume
@@ -433,65 +602,126 @@ local function playOneShot(soundId: string, volume: number, speed: number, durat
 			snd:Destroy()
 		end
 	end)
+	return snd
+end
+
+local function playLayeredHorrorHit(durationSec: number, boomSpeed: number, screechSpeed: number, boomVol: number, screechVol: number)
+	AudioController.StopHorrorSounds()
+
+	local boom = playOneShot("rbxasset://sounds/impact_explosion_03.mp3", boomVol, boomSpeed, durationSec, true)
+	local bDist = Instance.new("DistortionSoundEffect")
+	bDist.Level = 0.72
+	bDist.Parent = boom
+	local bRev = Instance.new("ReverbSoundEffect")
+	bRev.DecayTime = 2.6
+	bRev.WetLevel = 0.25
+	bRev.Parent = boom
+
+	local screech = playOneShot("rbxasset://sounds/action_falling.ogg", screechVol, screechSpeed, durationSec, true)
+	local sDist = Instance.new("DistortionSoundEffect")
+	sDist.Level = 0.85
+	sDist.Parent = screech
+	local sRev = Instance.new("ReverbSoundEffect")
+	sRev.DecayTime = 2.4
+	sRev.WetLevel = 0.3
+	sRev.Parent = screech
 end
 
 function AudioController.PlayJumpscareSound(durationSec: number)
-	AudioController.StopHorrorSounds()
-	playOneShot("rbxassetid://9114221580", 1.0, 0.65, durationSec, true)
+	playLayeredHorrorHit(math.max(1.8, durationSec), 0.55, 1.45, 0.95, 0.82)
 end
 
 function AudioController.PlayChaseAlertSound()
-	-- Suara ketegangan saat anomali agresif berbalik mengejar pemain
+	-- Suara ketegangan berlapis saat anomali melihat/mengejar pemain
 	AudioController.StopHorrorSounds()
-	playOneShot("rbxassetid://9114221580", 0.75, 0.85, 2.2, true)
+
+	local boom = playOneShot("rbxasset://sounds/impact_explosion_03.mp3", 0.78, 0.45, 2.2, true)
+	local bRev = Instance.new("ReverbSoundEffect")
+	bRev.DecayTime = 2.8
+	bRev.WetLevel = 0.35
+	bRev.Parent = boom
+
+	local sting = playOneShot("rbxasset://sounds/action_falling.ogg", 0.68, 0.72, 2.0, true)
+	local sDist = Instance.new("DistortionSoundEffect")
+	sDist.Level = 0.65
+	sDist.Parent = sting
+	local sRev = Instance.new("ReverbSoundEffect")
+	sRev.DecayTime = 2.5
+	sRev.WetLevel = 0.3
+	sRev.Parent = sting
 end
 
 function AudioController.PlayBiteAttackSound()
-	-- Suara terkaman/gigitan saat anomali berhasil menangkap pemain
-	AudioController.StopHorrorSounds()
-	playOneShot("rbxassetid://9114221580", 1.0, 0.52, 1.9, true)
+	playLayeredHorrorHit(2.0, 0.52, 1.52, 1.0, 0.88)
+end
+
+-- SFX Interaksi Shift 5
+function AudioController.PlayKeyPickupSound()
+	playOneShot("rbxasset://sounds/volume_slider.ogg", 0.55, 1.8, 0.35)
+	task.delay(0.09, function()
+		playOneShot("rbxasset://sounds/volume_slider.ogg", 0.6, 2.2, 0.4)
+	end)
+end
+
+function AudioController.PlayDoorLockedSound()
+	playOneShot("rbxasset://sounds/action_jump_land.mp3", 0.65, 0.75, 0.35)
+	task.delay(0.14, function()
+		playOneShot("rbxasset://sounds/action_jump_land.mp3", 0.58, 0.68, 0.35)
+	end)
+end
+
+function AudioController.PlayDoorUnlockSound()
+	playOneShot("rbxasset://sounds/volume_slider.ogg", 0.6, 1.5, 0.35)
+	task.delay(0.12, function()
+		playOneShot("rbxasset://sounds/action_get_up.mp3", 0.72, 0.65, 0.85)
+	end)
+end
+
+function AudioController.PlayEvidencePickupSound()
+	playOneShot("rbxasset://sounds/volume_slider.ogg", 0.52, 1.35, 0.35)
+	task.delay(0.1, function()
+		playOneShot("rbxasset://sounds/volume_slider.ogg", 0.58, 1.75, 0.45)
+	end)
 end
 
 function AudioController.PlayPhoneRingSound()
-	playOneShot("rbxasset://sounds/electronicpingshort.wav", 0.45, 0.85, 1.1)
+	playOneShot("rbxasset://sounds/volume_slider.ogg", 0.5, 1.15, 0.32)
+	task.delay(0.22, function()
+		playOneShot("rbxasset://sounds/volume_slider.ogg", 0.45, 1.15, 0.32)
+	end)
 end
 
 function AudioController.PlayKeypadBeepSound()
-	playOneShot("rbxasset://sounds/electronicpingshort.wav", 0.35, 1.35, 0.18)
+	playOneShot("rbxasset://sounds/volume_slider.ogg", 0.35, 1.45, 0.18)
 end
 
 function AudioController.PlayDialogueTypeSound()
-	-- Suara gumam/ketikan halus saat teks jawaban pengunjung muncul huruf demi huruf
 	local now = os.clock()
 	if (now - lastTypeSoundAt) < 0.05 then
 		return
 	end
 	lastTypeSoundAt = now
-	playOneShot("rbxasset://sounds/clickfast.wav", 0.22, 0.85 + math.random() * 0.25, 0.12)
+	playOneShot("rbxasset://sounds/volume_slider.ogg", 0.18, 1.7 + math.random() * 0.3, 0.12)
 end
 
--- Suara sruput/minum untuk Air Putih, Teh, Kopi, dan makan Mie
 function AudioController.PlayDrinkSlurpSound(itemId: string?)
 	if itemId == "Mie" then
-		-- Suara seruput mie hangat
 		playOneShot("rbxasset://sounds/action_swim.mp3", 0.55, 1.45, 0.75)
 	elseif itemId == "Kopi" then
 		playOneShot("rbxasset://sounds/action_swim.mp3", 0.5, 1.25, 0.65)
 	elseif itemId == "Teh" then
 		playOneShot("rbxasset://sounds/action_swim.mp3", 0.5, 1.35, 0.65)
 	else
-		-- Air Putih
 		playOneShot("rbxasset://sounds/action_swim.mp3", 0.48, 1.55, 0.58)
 	end
 end
 
--- Suara ayunan & hantaman "bug" Pentungan Satpam
 function AudioController.PlayBatonSwingSound()
-	playOneShot("rbxasset://sounds/swoosh.wav", 0.65, 0.92, 0.35)
+	playOneShot("rbxasset://sounds/action_jump.mp3", 0.6, 1.35, 0.35)
 end
 
 function AudioController.PlayBatonHitSound()
-	playOneShot("rbxasset://sounds/impact_generic.mp3", 0.95, 0.72, 0.48)
+	playOneShot("rbxasset://sounds/impact_explosion_03.mp3", 0.75, 1.7, 0.48)
 end
 
 function AudioController.PlayItemConsumeSound()

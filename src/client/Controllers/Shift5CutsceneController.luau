@@ -29,12 +29,12 @@ end
 
 local localPlayer: Player = getLocalPlayer()
 
-local COLOR_GOLD = Color3.fromRGB(229, 185, 82)
-local COLOR_WHITE = Color3.fromRGB(242, 246, 250)
-local COLOR_MUTED = Color3.fromRGB(156, 170, 186)
-local COLOR_MUTED_ICON = Color3.fromRGB(112, 128, 148)
+local COLOR_GOLD = Color3.fromRGB(251, 176, 59)
+local COLOR_WHITE = Color3.fromRGB(242, 252, 255)
+local COLOR_MUTED = Color3.fromRGB(168, 194, 204)
+local COLOR_MUTED_ICON = Color3.fromRGB(130, 162, 176)
 local COLOR_ALERT_RED = Color3.fromRGB(178, 42, 42)
-local COLOR_INK_DARK = Color3.fromRGB(42, 52, 46)
+local COLOR_INK_DARK = Color3.fromRGB(24, 20, 18)
 
 local screenGui: ScreenGui? = nil
 local hudUiScale: UIScale? = nil
@@ -52,6 +52,7 @@ local tujuanProgressLabel: TextLabel? = nil
 local keyTitleLabel: TextLabel? = nil
 local keyStateLabel: TextLabel? = nil
 local evidenceCountLabel: TextLabel? = nil
+local evidenceItemLabels: { TextLabel } = {}
 
 local jurnalCard: Frame? = nil
 local jurnalMetaLabel: TextLabel? = nil
@@ -190,10 +191,17 @@ local function bindStarterGui()
 
 	local kCard = hud:FindFirstChild("KunciBuktiCard") :: Frame?
 	kunciCard = kCard
+	evidenceItemLabels = {}
 	if kCard then
 		keyTitleLabel = kCard:FindFirstChild("KeyTitleLabel") :: TextLabel?
 		keyStateLabel = kCard:FindFirstChild("KeyStateLabel") :: TextLabel?
 		evidenceCountLabel = kCard:FindFirstChild("EvidenceCountLabel") :: TextLabel?
+		for i = 1, 3 do
+			local evLbl = kCard:FindFirstChild("EvItem" .. tostring(i)) :: TextLabel?
+			if evLbl then
+				table.insert(evidenceItemLabels, evLbl)
+			end
+		end
 	end
 
 	local jCard = hud:FindFirstChild("JurnalCard") :: Frame?
@@ -397,7 +405,14 @@ local function playEscapeFadeToLobby(payload: { [string]: any })
 	finishEndingOverlay()
 end
 
-local function updateTujuanCard(hasKey: boolean, collected: number, total: number, canReturn: boolean, building: string)
+local function updateTujuanCard(
+	hasKey: boolean,
+	unlockedRoomOpened: boolean,
+	collected: number,
+	total: number,
+	canReturn: boolean,
+	building: string
+)
 	local roomName = if building == "Gedung B" then "B-102" else "A-209"
 	local labels = {
 		"Temukan kunci",
@@ -406,8 +421,8 @@ local function updateTujuanCard(hasKey: boolean, collected: number, total: numbe
 		"Kabur ke motor patroli",
 	}
 	local doneFlags = {
-		hasKey,
-		hasKey and collected >= 1,
+		hasKey or unlockedRoomOpened,
+		unlockedRoomOpened,
 		canReturn,
 		false,
 	}
@@ -482,22 +497,40 @@ function Shift5CutsceneController.Init(remotesFolder: Folder)
 				syncShift5CardsVisibility()
 				local building = tostring(payload.building or "Gedung A")
 				local hasKey = payload.hasKey == true
+				local unlockedRoomOpened = payload.unlockedRoomOpened == true
 				local canReturn = payload.canReturnToMotor == true
 				local collected = tonumber(payload.collectedCount) or 0
 				local total = tonumber(payload.totalEvidence) or 3
 				local keyTitle = tostring(payload.keyTitle or "Kunci Ruangan")
 
-				updateTujuanCard(hasKey, collected, total, canReturn, building)
+				updateTujuanCard(hasKey, unlockedRoomOpened, collected, total, canReturn, building)
 
 				if keyTitleLabel then
 					keyTitleLabel.Text = string.upper(keyTitle)
 				end
 				if keyStateLabel then
-					keyStateLabel.Text = if hasKey then "Ditemukan" else "Belum ditemukan"
-					keyStateLabel.TextColor3 = if hasKey then COLOR_GOLD else COLOR_MUTED
+					keyStateLabel.Text = if unlockedRoomOpened
+						then "Terpakai (Terbuka)"
+						elseif hasKey then "Di Inventori"
+						else "Belum ditemukan"
+					keyStateLabel.TextColor3 = if hasKey or unlockedRoomOpened then COLOR_GOLD else COLOR_MUTED
 				end
 				if evidenceCountLabel then
 					evidenceCountLabel.Text = string.format("%d / %d", collected, total)
+				end
+				if type(payload.evidenceItems) == "table" then
+					for idx, lbl in ipairs(evidenceItemLabels) do
+						local item = payload.evidenceItems[idx]
+						if type(item) == "table" then
+							lbl.Visible = true
+							local isCol = item.collected == true
+							local prefix = if isCol then "[v] " else "[ ] "
+							lbl.Text = prefix .. tostring(item.title or ("Bukti " .. tostring(idx)))
+							lbl.TextColor3 = if isCol then COLOR_GOLD else COLOR_MUTED
+						else
+							lbl.Visible = false
+						end
+					end
 				end
 				if jurnalMetaLabel then
 					local entryIdx = collected + (if hasKey then 1 else 0) + 1
@@ -544,21 +577,40 @@ function Shift5CutsceneController.Init(remotesFolder: Folder)
 		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_OWO_SPOTTED then
 			-- Pertama kali OwO melihat pemain -> keluar suara "Hey antek-antek asing!"
 			AudioController.PlayShift5SpottedAudio()
+		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_SFX and type(payload) == "table" then
+			local kind = tostring(payload.kind or "")
+			if kind == "KeyPickup" then
+				AudioController.PlayKeyPickupSound()
+			elseif kind == "DoorLocked" then
+				AudioController.PlayDoorLockedSound()
+			elseif kind == "DoorUnlock" then
+				AudioController.PlayDoorUnlockSound()
+			elseif kind == "EvidencePickup" then
+				AudioController.PlayEvidencePickupSound()
+			end
 		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_CHASE_STOP then
 			AudioController.StopShift5ChaseAudio()
 		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_OWO_CAUGHT and type(payload) == "table" then
-			-- Pemain tertangkap Anomali OwO -> Hentikan musik & putar KHUSUS "Sorry ye" + Cutscene!
-			investigationActive = false
-			jurnalOpen = false
-			localPlayer:SetAttribute("Shift5InvestigationActive", false)
-			if hudFrame then
-				hudFrame.Visible = false
+			-- Pemain tertangkap Anomali OwO -> Putar KHUSUS "Sorry ye" + Cutscene!
+			-- Jika semua pemain mati (isAllDead ~= false), sembunyikan HUD investigasi.
+			-- Jika masih ada teman hidup (isAllDead == false), biarkan musik/HUD siap saat respawn 30 detik!
+			local isAllDead = (payload.isAllDead ~= false)
+			if isAllDead then
+				investigationActive = false
+				jurnalOpen = false
+				localPlayer:SetAttribute("Shift5InvestigationActive", false)
+				if hudFrame then
+					hudFrame.Visible = false
+				end
 			end
 			AudioController.PlayShift5OwOCaughtAudio()
 			local rawNpc: unknown = payload.npcModel
 			local npcModel: Model? = if typeof(rawNpc) == "Instance" and rawNpc:IsA("Model") then rawNpc else nil
 			local dur = tonumber(payload.duration) or 2.4
 			CameraController.PlayAttackCutscene(npcModel, dur)
+		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_RESPAWNED then
+			-- Kembali menyalakan backsound Shift 5 setelah hidup kembali!
+			AudioController.StartShift5ChaseAudio()
 		elseif cutsceneType == RemoteNames.CUTSCENE.SHIFT5_FINAL_ALERT then
 			if jurnalNoteLabel then
 				jurnalNoteLabel.TextColor3 = COLOR_ALERT_RED
